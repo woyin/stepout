@@ -99,6 +99,10 @@ func (h *Handler) gather(ctx context.Context, g groups.Group) ([]subscription.No
 	if err != nil {
 		return nil, err
 	}
+	// 组合脚本步骤与订阅路径保持一致：禁用时跳过脚本且保留原脚本配置。
+	if stepDisabledByConfig(g.Processing.DisabledSteps, "script") {
+		return nodes, nil
+	}
 	return runScript(ctx, g.Script, nodes)
 }
 

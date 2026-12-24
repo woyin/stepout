@@ -370,7 +370,12 @@
                 <label class="field-label" for="tokenDeviceName">设备名称（可选）</label>
                 <input id="tokenDeviceName" class="input" type="text" maxlength="128" placeholder="例如：家里的 Mac 或 iPhone" autocomplete="off">
               </div>
+              <div class="field">
+                <label class="field-label" for="tokenAlias">短链别名（可选）</label>
+                <input id="tokenAlias" class="input code" type="text" maxlength="32" placeholder="3–32 位小写字母、数字或连字符" autocomplete="off" autocapitalize="off" spellcheck="false">
+              </div>
             </div>
+            <p class="field-hint">填写别名后服务端会返回 /share/s/{别名}/{令牌} 短路径；别名需 3–32 位小写字母、数字或连字符，且首尾为字母或数字。</p>
             <p id="tokenError" class="form-error" role="alert" hidden></p>
             <div class="toolbar toolbar-left">
               <button id="tokenSubmitBtn" class="btn primary" type="submit">签发令牌</button>
@@ -382,6 +387,15 @@
               <input id="tokenResultValue" class="input code" type="text" readonly>
               <button id="tokenCopyResultBtn" class="btn primary" type="button">复制</button>
               <button id="tokenRevokeResultBtn" class="btn danger" type="button">撤销</button>
+            </div>
+            <div id="tokenShortWrap" hidden>
+              <label class="field-label" for="tokenShortValue">短链接（仅显示一次）</label>
+              <div class="copy-row">
+                <input id="tokenShortValue" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button id="tokenShortCopyBtn" class="btn primary" type="button">复制短链接</button>
+                <button id="tokenShortToggleBtn" class="btn ghost" type="button" aria-label="显示短链接" aria-pressed="false">显示</button>
+              </div>
+              <p class="field-hint">短链接按当前空间的正确域名显示，默认掩码，显示 30 秒后自动隐藏；切换空间或退出登录后立即清除。</p>
             </div>
             <p class="field-hint">令牌明文不会再次出现在列表中，请及时复制保存。</p>
           </div>
@@ -507,7 +521,9 @@
             </div>
           </div>
           <p id="systemError" class="form-error" role="alert" hidden></p>
-          <div class="panel-grid">
+          <details id="systemGroupStatus" class="panel collapsible system-group" open>
+            <summary class="collapsible-summary">运行状态</summary>
+            <div class="system-group-body panel-grid">
             <section class="panel">
               <h2 class="panel-title">系统状态</h2>
               <pre id="systemStatus" class="preview-text preview-compact" tabindex="0" aria-label="系统状态"></pre>
@@ -516,6 +532,11 @@
               <h2 class="panel-title">运行指标</h2>
               <div id="metricsList" class="metric-list"></div>
             </section>
+            </div>
+          </details>
+          <details id="systemGroupBackup" class="panel collapsible system-group">
+            <summary class="collapsible-summary">备份与恢复</summary>
+            <div class="system-group-body">
             <section class="panel">
               <h2 class="panel-title">备份与恢复</h2>
               <p id="backupStatusText" class="muted">正在读取备份状态…</p>
@@ -528,6 +549,11 @@
               <p class="field-hint">备份包含订阅地址与凭据，请妥善保管。恢复会替换当前命名空间的全部资源。</p>
               <div id="backupList" class="backup-list"></div>
             </section>
+            </div>
+          </details>
+          <details id="systemGroupGist" class="panel collapsible system-group">
+            <summary class="collapsible-summary">Gist 同步与发布</summary>
+            <div class="system-group-body">
             <section class="panel">
               <h2 class="panel-title">Gist 备份与发布</h2>
               <div class="field-grid">
@@ -575,10 +601,18 @@
               </div>
               <pre id="gistResult" class="preview-text preview-compact" tabindex="0" aria-label="Gist 操作结果"></pre>
             </section>
+            </div>
+          </details>
+          <details id="systemGroupAccess" class="panel collapsible system-group">
+            <summary class="collapsible-summary">访问与密钥</summary>
+            <div class="system-group-body">
             <section class="panel">
               <h2 class="panel-title">后端地址</h2>
               <p class="field-hint">发布工具和 Sub-Store 可用此地址连接当前空间。地址含管理密钥，请勿分享。</p>
-              <input id="backendUrlInput" class="input code" type="text" readonly>
+              <div class="secret-row">
+                <input id="backendUrlInput" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button id="toggleBackendUrlBtn" class="btn ghost" type="button" aria-label="显示后端地址" aria-pressed="false">显示</button>
+              </div>
               <div class="action-bar">
                 <button id="copyBackendUrlBtn" class="btn primary" type="button">复制后端地址</button>
               </div>
@@ -586,7 +620,10 @@
             <section class="panel">
               <h2 class="panel-title">Sub-Store 独立空间密钥</h2>
               <p id="spaceInfo" class="muted">正在读取空间配置…</p>
-              <input id="substoreKeyInput" class="input code" type="text" placeholder="输入 32–128 位密钥" autocomplete="off" spellcheck="false">
+              <div class="secret-row">
+                <input id="substoreKeyInput" class="input code" type="password" placeholder="输入 32–128 位密钥" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button id="toggleSubstoreKeyBtn" class="btn ghost" type="button" aria-label="显示子站密钥" aria-pressed="false">显示</button>
+              </div>
               <div class="action-bar">
                 <button id="saveSubstoreKeyBtn" class="btn primary" type="button">保存密钥</button>
                 <button id="rotateSubstoreKeyBtn" class="btn ghost" type="button">一键轮换</button>
@@ -594,6 +631,22 @@
               </div>
               <p class="field-hint">密钥需为 32–128 位 URL 安全字符，保存后立即生效并持久化。</p>
             </section>
+            </div>
+          </details>
+          <details id="systemGroupAudit" class="panel collapsible system-group">
+            <summary class="collapsible-summary">操作审计</summary>
+            <div class="system-group-body">
+            <section class="panel">
+              <div class="field-head">
+                <h2 class="panel-title">最近操作审计</h2>
+                <button id="auditRefreshBtn" class="btn ghost" type="button">刷新审计</button>
+              </div>
+              <p class="field-hint">展开或点击刷新时按需读取当前空间最近 200 条工作台资源写操作，按时间倒序显示；切换空间或退出登录后清空。</p>
+              <div id="auditListState" class="list-state" role="status">尚未加载操作审计。</div>
+              <section id="auditList" class="audit-list" aria-live="polite"></section>
+            </section>
+            </div>
+          </details>
           <details id="notifyPanel" class="panel collapsible">
             <summary class="collapsible-summary">通知设置</summary>
             <p class="field-hint">刷新失败次数达到阈值时，通过 Webhook 或 Telegram 发送提醒。服务端不回显任何密钥或地址；已配置项留空保持不变，显式清除需确认。</p>
@@ -656,7 +709,6 @@
             <p id="passkeyStatus" class="list-state" role="status">正在加载通行密钥…</p>
             <section id="passkeyList" class="resource-list" aria-live="polite"></section>
           </details>
-          </div>
         </section>
       </main>
     </div>
@@ -691,18 +743,39 @@
         <p class="field-hint">仅本地来源使用，正文最大 8 MiB。</p>
       </div>
       <div class="field" id="urlsField" hidden>
-        <label class="field-label" for="specUrls">远程链接</label>
-        <textarea id="specUrls" class="input textarea code" rows="4" placeholder="每行一个链接，最多 16 个" spellcheck="false"></textarea>
-        <p class="field-hint">每行一个链接；文件资源仅支持单个链接。</p>
+        <div class="field-head">
+          <label class="field-label" for="specUrls">远程链接</label>
+          <button id="specUrlsToggleBtn" class="chip-btn" type="button" hidden aria-expanded="false">展开查看编辑</button>
+        </div>
+        <textarea id="specUrls" class="input textarea code" rows="4" placeholder="每行一个链接，最多 16 个" autocomplete="off" spellcheck="false"></textarea>
+        <p class="field-hint">每行一个链接；文件资源仅支持单个链接。已保存内容打开编辑时默认脱敏，需显式展开后才能查看编辑。</p>
       </div>
       <div class="field" id="headersField" hidden>
-        <label class="field-label" for="specHeaders">自定义 Headers（JSON）</label>
-        <textarea id="specHeaders" class="input textarea code" rows="3" placeholder='{"User-Agent":"Clash"}' spellcheck="false"></textarea>
-        <p class="field-hint">可选。JSON 对象格式，键和值都必须是字符串。</p>
+        <div class="field-head">
+          <label class="field-label" for="specHeaders">自定义 Headers（JSON）</label>
+          <button id="specHeadersToggleBtn" class="chip-btn" type="button" hidden aria-expanded="false">展开查看编辑</button>
+        </div>
+        <textarea id="specHeaders" class="input textarea code" rows="3" placeholder='{"User-Agent":"Clash"}' autocomplete="off" spellcheck="false"></textarea>
+        <p class="field-hint">可选。JSON 对象格式，键和值都必须是字符串。已保存内容打开编辑时默认脱敏，需显式展开后才能查看编辑。</p>
       </div>
       <div id="subscriptionFields">
         <div class="panel panel-soft">
           <h3 class="panel-subtitle">节点处理</h3>
+          <div id="specFlowPanel" class="flow-panel">
+            <div class="field-head">
+              <span class="field-label">处理流程（按执行顺序）</span>
+              <span class="field-hint">可单独停用步骤，已填写参数会保留</span>
+            </div>
+            <div id="specFlowSteps" class="flow-steps">
+              <label class="flow-step"><input id="specStepFilter" type="checkbox" data-step="filter" checked> <span class="flow-step-name">1. 过滤</span><span class="flow-step-desc">保留 / 排除</span></label>
+              <label class="flow-step"><input id="specStepRename" type="checkbox" data-step="rename" checked> <span class="flow-step-name">2. 重命名</span><span class="flow-step-desc">正则替换</span></label>
+              <label class="flow-step"><input id="specStepDeduplicate" type="checkbox" data-step="deduplicate" checked> <span class="flow-step-name">3. 去重</span><span class="flow-step-desc">保留首个连接</span></label>
+              <label class="flow-step"><input id="specStepTemplate" type="checkbox" data-step="template" checked> <span class="flow-step-name">4. 命名模板</span><span class="flow-step-desc">按占位符命名</span></label>
+              <label class="flow-step"><input id="specStepSort" type="checkbox" data-step="sort" checked> <span class="flow-step-name">5. 排序</span><span class="flow-step-desc">按最终名称</span></label>
+              <label class="flow-step"><input id="specStepScript" type="checkbox" data-step="script" checked> <span class="flow-step-name">6. 脚本</span><span class="flow-step-desc">服务端沙箱</span></label>
+            </div>
+            <p id="specFlowHint" class="field-hint">停用步骤会写入 processing.disabledSteps，不会清空原参数，也不改变未停用时的默认行为。</p>
+          </div>
           <div class="field-grid">
             <div class="field">
               <label class="field-label" for="specInclude">保留节点（正则）</label>
@@ -711,6 +784,7 @@
             <div class="field">
               <label class="field-label" for="specExclude">排除节点（正则）</label>
               <input id="specExclude" class="input code" type="text" placeholder="例如 过期|官网" autocomplete="off">
+              <p id="specExcludePending" class="field-hint notice-inline" hidden></p>
             </div>
           </div>
           <div class="field">
@@ -770,13 +844,25 @@
           <textarea id="specScript" class="input textarea code" rows="5" placeholder="function operator(proxies) { return proxies; }" spellcheck="false"></textarea>
           <p class="field-hint">可选。脚本在服务端沙箱内运行，最大 128 KiB。</p>
         </div>
-        <div class="field">
+        <div class="field" id="templateFileField">
+          <div class="field-head">
+            <label class="field-label" for="specTemplateFile">使用同空间本地文件作为配置模板（可选）</label>
+            <button id="specTemplateGoFilesBtn" class="chip-btn" type="button">前往文件管理</button>
+          </div>
+          <select id="specTemplateFile" class="input">
+            <option value="">不使用本地文件</option>
+          </select>
+          <p id="specTemplateFileHint" class="field-hint">仅列出当前空间的本地文件；选中后禁用下方内联模板，不会同时提交两者。</p>
+          <p id="specTemplateFileMissing" class="field-hint notice-inline" hidden>所选文件不存在或已删除，请重新选择，或前往文件管理新建文件 / 回滚版本。</p>
+          <p id="specTemplateFileHelp" class="field-hint">在“文件管理”中新建本地文件并保存模板内容；如需恢复旧内容，可在文件卡片点击“历史”查看并回滚版本，再回到订阅编辑重新选择。</p>
+        </div>
+        <div class="field" id="templateInlineField">
           <div class="field-head">
             <label class="field-label" for="specTemplate">Mihomo / Surge 配置模板</label>
             <button id="templateSampleBtn" class="chip-btn" type="button">填入模板示例</button>
           </div>
           <textarea id="specTemplate" class="input textarea code" rows="5" placeholder="rules:&#10;  - MATCH,DIRECT" spellcheck="false"></textarea>
-          <p class="field-hint">可选。用于 Clash/Mihomo/Surge 等目标的策略组与规则模板，最大 1 MiB。</p>
+          <p id="specTemplateInlineHint" class="field-hint">可选。用于 Clash/Mihomo/Surge 等目标的策略组与规则模板，最大 1 MiB。选择本地模板文件后此处禁用且不参与提交。</p>
         </div>
       </div>
       <p id="fileNote" class="notice" hidden>文件资源不支持节点脚本、节点处理与配置模板，导出时返回文件原始文本。</p>
@@ -815,6 +901,26 @@
           <label class="field-label" for="colExclude">排除节点（正则）</label>
           <input id="colExclude" class="input code" type="text" placeholder="名称正则表达式" autocomplete="off">
         </div>
+      </div>
+      <div id="colFlowPanel" class="flow-panel">
+        <div class="field-head">
+          <span class="field-label">处理流程（按执行顺序）</span>
+          <span class="field-hint">可单独停用步骤，已填写参数会保留</span>
+        </div>
+        <div id="colFlowSteps" class="flow-steps">
+          <label class="flow-step"><input id="colStepFilter" type="checkbox" data-step="filter" checked> <span class="flow-step-name">1. 过滤</span><span class="flow-step-desc">保留 / 排除</span></label>
+          <label class="flow-step"><input id="colStepRename" type="checkbox" data-step="rename" checked> <span class="flow-step-name">2. 重命名</span><span class="flow-step-desc">正则替换</span></label>
+          <label class="flow-step"><input id="colStepDeduplicate" type="checkbox" data-step="deduplicate" checked> <span class="flow-step-name">3. 去重</span><span class="flow-step-desc">保留首个连接</span></label>
+          <label class="flow-step"><input id="colStepTemplate" type="checkbox" data-step="template" checked> <span class="flow-step-name">4. 命名模板</span><span class="flow-step-desc">按占位符命名</span></label>
+          <label class="flow-step"><input id="colStepSort" type="checkbox" data-step="sort" checked> <span class="flow-step-name">5. 排序</span><span class="flow-step-desc">按最终名称</span></label>
+          <label class="flow-step"><input id="colStepScript" type="checkbox" data-step="script" checked> <span class="flow-step-name">6. 脚本</span><span class="flow-step-desc">服务端沙箱</span></label>
+        </div>
+        <p id="colFlowHint" class="field-hint">停用步骤会写入 processing.disabledSteps，不会清空原参数，也不改变未停用时的默认行为。</p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="colNameTemplate">节点命名模板（可选）</label>
+        <input id="colNameTemplate" class="input code" type="text" maxlength="512" placeholder="例如 {flag} {region} {index} {name}" autocomplete="off">
+        <p class="field-hint">支持占位符 {name}、{flag}、{region}、{index}、{rate}；留空保持原有节点名称不变。</p>
       </div>
       <div class="check-row">
         <label class="check-label"><input id="colDeduplicate" type="checkbox"> 节点去重</label>
@@ -936,6 +1042,104 @@
     </div>
     <div class="modal-actions">
       <button class="btn primary" type="button" data-close="versionsDialog">关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="nodesDialog" class="modal modal-wide" aria-labelledby="nodesTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="nodesTitle">节点列表</h2>
+        <p id="nodesSubtitle" class="muted">按需读取当前订阅处理后的节点。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="nodesDialog" aria-label="关闭节点窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="nodesError" class="form-error" role="alert" hidden></p>
+      <div id="nodesSummary" class="nodes-summary" aria-live="polite"></div>
+      <form id="nodesQueryForm" class="nodes-filters" novalidate>
+        <div class="field nodes-filter-field">
+          <label class="field-label" for="nodesQueryInput">名称</label>
+          <input id="nodesQueryInput" class="input" type="search" placeholder="输入名称后点击查询" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field nodes-filter-field">
+          <label class="field-label" for="nodesProtocolSelect">协议</label>
+          <select id="nodesProtocolSelect" class="input">
+            <option value="">全部协议</option>
+          </select>
+        </div>
+        <div class="field nodes-filter-field">
+          <label class="field-label" for="nodesSourceSelect">来源</label>
+          <select id="nodesSourceSelect" class="input">
+            <option value="">全部来源</option>
+          </select>
+        </div>
+        <div class="field nodes-filter-field">
+          <label class="field-label" for="nodesStageSelect">查看阶段</label>
+          <select id="nodesStageSelect" class="input">
+            <option value="">最终结果</option>
+          </select>
+        </div>
+        <div class="nodes-filter-actions">
+          <button id="nodesQueryBtn" class="btn primary" type="submit">查询</button>
+          <button id="nodesResetBtn" class="btn ghost" type="button">重置</button>
+        </div>
+      </form>
+      <p id="nodesStageHint" class="field-hint" hidden>正在查看单个处理步骤的效果；选择“最终结果”查看全部步骤完成后的节点。</p>
+      <div id="nodesSteps" class="nodes-steps" aria-live="polite" hidden></div>
+      <p id="nodesState" class="list-state" role="status">正在加载节点…</p>
+      <p id="nodesEmpty" class="list-state" hidden>没有符合条件的节点。</p>
+      <div id="nodesTableWrap" class="nodes-table-wrap" hidden>
+        <table id="nodesTable" class="nodes-table">
+          <thead>
+            <tr>
+              <th scope="col">序号</th>
+              <th scope="col">名称</th>
+              <th scope="col">协议</th>
+              <th scope="col">来源</th>
+              <th scope="col">倍率</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody id="nodesTableBody"></tbody>
+        </table>
+      </div>
+      <div id="nodesPagination" class="nodes-pagination" hidden>
+        <button id="nodesPrevBtn" class="btn ghost" type="button">上一页</button>
+        <span id="nodesPageInfo" class="muted" role="status"></span>
+        <button id="nodesNextBtn" class="btn ghost" type="button">下一页</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" data-close="nodesDialog">关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="restorePreviewDialog" class="modal" aria-labelledby="restorePreviewTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="restorePreviewTitle">恢复预检</h2>
+        <p class="muted">请核对备份与当前空间的差异，确认后才会写入当前空间。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="restorePreviewDialog" aria-label="关闭恢复预检窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="restorePreviewScope" class="field-hint">资源快照范围：仅包含订阅与文件资源；不包含组合订阅、分享令牌、扩展数据、登录会话与版本历史。</p>
+      <div id="restorePreviewCounts" class="restore-counts">
+        <div class="restore-count"><span class="restore-count-label">新增</span><strong id="restorePreviewAdded">0</strong></div>
+        <div class="restore-count"><span class="restore-count-label">变更</span><strong id="restorePreviewChanged">0</strong></div>
+        <div class="restore-count"><span class="restore-count-label">移除</span><strong id="restorePreviewRemoved">0</strong></div>
+        <div class="restore-count"><span class="restore-count-label">未变更</span><strong id="restorePreviewUnchanged">0</strong></div>
+      </div>
+      <dl class="card-meta">
+        <div><dt>快照订阅数</dt><dd id="restorePreviewSubscriptions">0</dd></div>
+        <div><dt>快照文件数</dt><dd id="restorePreviewFiles">0</dd></div>
+        <div><dt>内容指纹</dt><dd id="restorePreviewFingerprint"></dd></div>
+      </dl>
+      <p id="restorePreviewError" class="form-error" role="alert" hidden></p>
+    </div>
+    <div class="modal-actions">
+      <button id="restorePreviewCancelBtn" class="btn ghost" type="button">取消</button>
+      <button id="restorePreviewConfirmBtn" class="btn danger" type="button">确认恢复</button>
     </div>
   </dialog>
 

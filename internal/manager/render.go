@@ -26,6 +26,10 @@ func runScript(ctx context.Context, script string, nodes []subscription.Node) ([
 
 // render 先完整写入计费的临时文件，避免转换中途失败时返回残缺订阅。
 func (h *Handler) render(r Record, nodes []subscription.Node, key, target string) (types.ResponseData, error) {
+	template, err := h.resolveTemplate(r, target)
+	if err != nil {
+		return types.ResponseData{}, err
+	}
 	headers := map[string]string{"Content-Type": "text/plain; charset=utf-8"}
 	if target == "clash" || target == "mihomo" || target == "egern" {
 		headers["Content-Type"] = "application/yaml; charset=utf-8"
@@ -36,7 +40,7 @@ func (h *Handler) render(r Record, nodes []subscription.Node, key, target string
 	out := types.ResponseData{Status: 200, Headers: headers}
 	if h.cfg.Cache == nil {
 		var buf bytes.Buffer
-		err := profile.Write(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, r.Spec.Template)
+		err := profile.Write(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, template)
 		out.Body = buf.String()
 		return out, err
 	}
@@ -49,7 +53,7 @@ func (h *Handler) render(r Record, nodes []subscription.Node, key, target string
 		ws.Close()
 		return out, err
 	}
-	if err = profile.Write(f, nodes, target, r.Spec.Template); err != nil {
+	if err = profile.Write(f, nodes, target, template); err != nil {
 		f.Close()
 		ws.Close()
 		return out, err

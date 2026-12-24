@@ -28,6 +28,7 @@ var versionFieldChecks = []versionFieldCheck{
 	{"请求头", func(o, n Record) bool { return reflect.DeepEqual(o.Spec.Headers, n.Spec.Headers) }},
 	{"脚本", func(o, n Record) bool { return o.Spec.Script == n.Spec.Script }},
 	{"模板", func(o, n Record) bool { return o.Spec.Template == n.Spec.Template }},
+	{"模板文件", func(o, n Record) bool { return o.Spec.TemplateFileID == n.Spec.TemplateFileID }},
 	{"刷新策略", func(o, n Record) bool { return reflect.DeepEqual(o.Spec.Refresh, n.Spec.Refresh) }},
 	{"节点处理", func(o, n Record) bool { return reflect.DeepEqual(o.Spec.Processing, n.Spec.Processing) }},
 	{"兼容字段", func(o, n Record) bool { return reflect.DeepEqual(o.SubStore, n.SubStore) }},

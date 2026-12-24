@@ -11,6 +11,7 @@ package rule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	"github.com/script-hub-org/script-hub/internal/config"
 	"github.com/script-hub-org/script-hub/internal/httpclient"
 	"github.com/script-hub-org/script-hub/internal/metrics"
+	"github.com/script-hub-org/script-hub/internal/ssrf"
 	"github.com/script-hub-org/script-hub/internal/types"
 	"github.com/script-hub-org/script-hub/internal/util"
 )
@@ -117,6 +119,22 @@ func (p *Parser) incFetchError() {
 	}
 }
 
+// classifyFetchError 将抓取错误映射为固定类别，避免日志写入 URL、host 或原始错误文本。
+func classifyFetchError(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, ssrf.ErrBlocked):
+		return "ssrf_blocked"
+	default:
+		return "fetch_failed"
+	}
+}
+
 // ruleLine represents a single parsed rule line.
 type ruleLine struct {
 	RuleType    string
@@ -157,7 +175,7 @@ func (p *Parser) Parse(ctx context.Context, input ParseInput) (ParseOutput, erro
 					content, status, err := p.client.GetWithHeaders(ctx, decodedURL, reqHeaders)
 					failed[idx] = err != nil || status != 200
 					if err != nil {
-						log.Printf("rule fetch error for %s: %v", decodedURL, err)
+						log.Printf("rule fetch error: source=%d category=%s", idx+1, classifyFetchError(err))
 						p.incFetchError()
 						return
 					}

@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -173,7 +172,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'")
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) > 0 && parts[0] == "share" {
-		h.dispatchShare(w, r, parts)
+		h.routeShare(w, r, parts)
 		return
 	}
 	// The original Sub-Store namespace has a different /api/files contract.
@@ -338,7 +337,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.json(w, http.StatusOK, publicRecord(record))
 	case http.MethodPut:
 		var spec Spec
-		if !h.decode(w, r, &spec) {
+		if !h.decodeScopedUpdate(w, r, kind, id, &spec) {
 			return
 		}
 		expected := strings.Trim(r.Header.Get("If-Match"), "\"")
@@ -716,43 +715,8 @@ func (h *Handler) acquire(w http.ResponseWriter, r *http.Request) (*http.Request
 type preparedNodesKey struct{}
 
 func (h *Handler) readNodes(ctx context.Context, r Record) ([]subscription.Node, error) {
-	if nodes, ok := ctx.Value(preparedNodesKey{}).([]subscription.Node); ok {
-		return nodes, nil
-	}
-	started := time.Now()
-	defer func() { h.stats.observe("parse_process", time.Since(started)) }()
-	var all []subscription.Node
-	if r.Spec.Source == "local" {
-		nodes, err := subscription.Parse([]byte(r.Spec.Content))
-		if err != nil {
-			return nil, err
-		}
-		all = nodes
-	} else {
-		var total int64
-		for i, source := range r.Spec.URLs {
-			var b bytes.Buffer
-			limited := &budgetWriter{dst: &b, left: h.cfg.SourceMaxBytes - total}
-			if err := h.fetch(ctx, source, r.Spec.Headers, limited); err != nil {
-				return nil, fmt.Errorf("source %d: %w", i+1, err)
-			}
-			total += int64(b.Len())
-			nodes, err := subscription.Parse(b.Bytes())
-			if err != nil {
-				return nil, fmt.Errorf("source %d: %w", i+1, err)
-			}
-			all = append(all, nodes...)
-			if len(all) > subscription.MaxNodes {
-				return nil, errors.New("too many combined nodes")
-			}
-		}
-	}
-	all, err := subscription.Process(all, r.Spec.Processing)
-	if err != nil {
-		return nil, err
-	}
-
-	return runScript(ctx, r.Spec.Script, all)
+	nodes, _, err := h.readNodesTracked(ctx, r, false)
+	return nodes, err
 }
 
 func outputKey(r Record, target string) string {

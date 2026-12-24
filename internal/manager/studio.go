@@ -1,6 +1,7 @@
 package manager
 
 import (
+	"fmt"
 	"github.com/script-hub-org/script-hub/internal/grants"
 	"github.com/script-hub-org/script-hub/internal/groups"
 	"github.com/script-hub-org/script-hub/internal/subextras"
@@ -45,10 +46,21 @@ func (h *Handler) dispatchCompatEntry(w http.ResponseWriter, r *http.Request, pa
 	return false
 }
 
-// validateSpecExtensions 校验脚本与配置模板的大小限制及资源类型边界。
+// validateSpecExtensions 校验脚本、配置模板与模板文件引用的大小限制及资源类型边界。
 func validateSpecExtensions(kind string, s Spec) error {
 	if len(s.Script) > 128<<10 || len(s.Template) > 1<<20 {
 		return ErrLimit
+	}
+	if s.TemplateFileID != "" {
+		if kind != "subscriptions" {
+			return fmt.Errorf("%w: only subscriptions may reference a template file", ErrInvalid)
+		}
+		if s.Template != "" {
+			return fmt.Errorf("%w: template and templateFileId cannot be used together", ErrInvalid)
+		}
+		if !resourceID.MatchString(s.TemplateFileID) {
+			return fmt.Errorf("%w: templateFileId must be a resource id", ErrInvalid)
+		}
 	}
 	if kind == "files" && (s.Script != "" || s.Template != "") {
 		return ErrInvalid
@@ -72,23 +84,26 @@ func isStudioExtraRoute(parts []string) bool {
 
 // Studio 由已验证管理令牌的路由调用，保留原管理接口的同源检查和版本控制。
 func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
+	action, record := auditActionFor(r.Method, r.URL.Path)
+	if !record {
+		h.studioDispatch(w, r)
+		return
+	}
+	sw := &auditStatusWriter{ResponseWriter: w}
+	h.studioDispatch(sw, r)
+	status := sw.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	h.recordAuditWrite(r, action, status)
+}
+
+// studioDispatch 执行工作台已鉴权请求的实际路由分发与旧接口改写。
+func (h *Handler) studioDispatch(w http.ResponseWriter, r *http.Request) {
 	if !h.validOrigin(w, r) {
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/v1/gist/") {
-		h.gistRequest(w, r)
-		return
-	}
-	if r.URL.Path == "/api/v1/config-check" {
-		h.configCheck(w, r)
-		return
-	}
-	if r.URL.Path == "/api/v1/notifications" {
-		h.notificationsAPI(w, r)
-		return
-	}
-	if isDeviceHealthAdminPath(r.URL.Path) {
-		h.deviceHealthStudio(w, r)
+	if h.studioPrecheckRoute(w, r) {
 		return
 	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/v1/")
@@ -106,6 +121,39 @@ func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
 	c.URL.Path = "/manage/" + h.cfg.BackendKey + "/api/" + trimmed
 	c.URL.RawPath = ""
 	h.ServeHTTP(w, c)
+}
+
+// studioPrecheckRoute 分派工作台专用只读、预检、配置与管理路由，命中时返回 true。
+func (h *Handler) studioPrecheckRoute(w http.ResponseWriter, r *http.Request) bool {
+	if isNodesPreviewPath(r.URL.Path) {
+		h.subscriptionNodes(w, r)
+		return true
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/gist/") {
+		h.gistRequest(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/config-check" {
+		h.configCheck(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/restore/preview" {
+		h.previewRestore(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/notifications" {
+		h.notificationsAPI(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/audit" {
+		h.auditAPI(w, r)
+		return true
+	}
+	if isDeviceHealthAdminPath(r.URL.Path) {
+		h.deviceHealthStudio(w, r)
+		return true
+	}
+	return false
 }
 
 // extraRoute 在旧接口通过鉴权后分派扩展操作，未识别的请求交由原处理器。

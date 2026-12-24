@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/url"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -30,12 +29,13 @@ type Rename struct {
 	Replacement string `json:"replacement"`
 }
 type Options struct {
-	Include      string   `json:"include,omitempty"`
-	Exclude      string   `json:"exclude,omitempty"`
-	Rename       []Rename `json:"rename,omitempty"`
-	Deduplicate  bool     `json:"deduplicate,omitempty"`
-	Sort         bool     `json:"sort,omitempty"`
-	NameTemplate string   `json:"nameTemplate,omitempty"`
+	Include       string   `json:"include,omitempty"`
+	Exclude       string   `json:"exclude,omitempty"`
+	Rename        []Rename `json:"rename,omitempty"`
+	Deduplicate   bool     `json:"deduplicate,omitempty"`
+	Sort          bool     `json:"sort,omitempty"`
+	NameTemplate  string   `json:"nameTemplate,omitempty"`
+	DisabledSteps []string `json:"disabledSteps,omitempty"`
 }
 
 // Validate 校验处理选项中的正则、重命名与命名模板约束。
@@ -44,6 +44,9 @@ func (o Options) Validate() error {
 		return err
 	}
 	if err := validatePatterns(o.Include, o.Exclude, o.Rename); err != nil {
+		return err
+	}
+	if err := validateDisabledSteps(o.DisabledSteps); err != nil {
 		return err
 	}
 	return validateNameTemplate(o.NameTemplate)
@@ -139,40 +142,10 @@ func connectionIdentity(n Node) string {
 	return string(b)
 }
 
+// Process 过滤、改名、去重、应用命名模板并排序节点，输出与输入隔离的副本。
 func Process(nodes []Node, o Options) ([]Node, error) {
-	if err := o.Validate(); err != nil {
-		return nil, err
-	}
-	matchers := compileMatchers(o)
-	out := []Node{}
-	seen := map[string]bool{}
-	for _, node := range nodes {
-		name := text(node["name"])
-		if !keepNodeName(name, matchers) {
-			continue
-		}
-		n := cloneNode(node)
-		n["name"] = applyRenames(name, o.Rename, matchers.renames)
-		if o.Deduplicate {
-			identity := connectionIdentity(n)
-			if seen[identity] {
-				continue
-			}
-			seen[identity] = true
-		}
-		if err := validate(n); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	out = applyNameTemplate(out, o.NameTemplate)
-	if o.Sort {
-		sort.SliceStable(out, func(i, j int) bool { return text(out[i]["name"]) < text(out[j]["name"]) })
-	}
-	if len(out) == 0 {
-		return nil, errors.New("no nodes remain after processing")
-	}
-	return out, nil
+	out, _, _, err := ProcessTracked(nodes, nil, o)
+	return out, err
 }
 func text(v any) string {
 	if v == nil {

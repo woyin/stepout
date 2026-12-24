@@ -86,6 +86,10 @@ go test -race ./internal/manager -run 'TestConfigCheck'
 go test -race ./internal/manager -run 'TestDeviceHealth'
 go test -race ./internal/manager -run 'TestNotifications'
 go test -race ./internal/subscription -run 'TestNameTemplate|TestDeduplicate|TestTemplateHelper'
+go test -race ./internal/subscription -run 'TestProcessStaged|TestOptionsDisabledSteps'
+go test -race ./internal/manager -run 'TestNodePreview|TestNodeSteps|TestTemplateRef|TestPreviewRestore'
+go test -race ./internal/grants -run 'TestAlias'
+go test -race ./internal/server -run 'TestConversionLink|TestShortShare|TestStudioAudit|TestRestorePreviewStudioRoute'
 ```
 
 ## Sub-Store 兼容写入 API
@@ -266,6 +270,86 @@ curl -sS -X PATCH "http://localhost:9100/api/v1/notifications" \
 go test -race ./internal/manager -run 'TestDeviceHealth'
 go test -race ./internal/manager -run 'TestNotifications'
 ```
+
+## 第14–17批工作台能力与限制
+
+以下能力均已接入当前代码；未实现或已知缺陷会明确标注，不按已完成承诺。
+
+### 多源转换链接与敏感字段掩码
+
+- 工作台「规则转换」的“复制转换链接”生成旧端点链接：`/file/_start_/{输入}/_end_/?type=…&target=…[&policy=…]`。多远程来源用 `😂` 分隔后整体 `encodeURIComponent`；本地文本模式使用占位地址 `http://local.text` 并通过 `localtext=` 传正文。旧端点与 `POST /api/convert` 对多 URL、顺序、重复项、已有百分号编码、`+`、`&`、`#` 与 Unicode 的输出一致（回归：`TestConversionLink_OldFormatMatchesPOSTForRewrite`、`TestConversionLink_LocalTextMatchesPOST`）。
+- 链接生成限制：远程链接与本地文本不能混合；单个远程链接不得包含保留分隔符 `😂`；多链接首项不得等于本地占位地址；链接总长超过 8192 字节会拒绝生成。`localtext` 输入不参与远程转换缓存；`refresh=true` 仍受公开刷新限流约束。`POST /api/convert` 请求体上限 2 MiB，必须提供 `type` 且提供 `urls` 或 `args.localtext` 之一。
+- 掩码保存：订阅/文件编辑表单中已保存的源 URL 与自定义 Headers 打开时默认脱敏只读，点击“展开查看编辑”后才可修改；未展开直接保存时前端回传原已保存值，不会清空既有 URL/Headers（回归：`TestAssetsWave14CompatLinkAndSensitiveMasks`）。新签发分享短链接默认掩码显示，显示 30 秒后自动隐藏，切换空间或退出登录立即清除。该掩码只避免肩窥，不是服务端加密，服务端仍按原值保存与返回。
+
+### 节点预览与步骤停用
+
+- `GET /api/v1/subscriptions/<id>/nodes` 仅管理域私有接口（需管理密钥/登录会话与同源；自动化令牌因精确路径限制返回 403；旧 `/manage/<key>/api/...` 不暴露该路由）。查询参数仅允许 `page`（1–1000000，默认 1）、`pageSize`（1–100，超过 100 但不超过 1000000 时裁剪为 100，否则 400）、`q`（名称包含，≤256 字节且无控制字符）、`protocol`（≤64 字节，小写匹配）、`source`（非负整数来源序号，0 表示未知来源）、`stage`（空或 `filter`/`rename`/`deduplicate`/`template`/`sort`/`script`）。未知或重复参数返回 400。
+- 响应为裸 JSON：`{raw,filtered,duplicates,final,total,page,pageSize,protocols,sources,nodes,steps}`；`nodes` 每项仅白名单字段 `{index,name,protocol,source,rate}`，不回显连接凭据；`steps` 为固定顺序 `filter→rename→deduplicate→template→sort→script` 的 `{id,enabled,before,after}`。指定 `stage` 时在该步骤后截止，只返回该阶段节点；`script` 仅在最终或 `stage=script` 时执行。多来源的 `source` 为 1 起的 URL 序号，本地为 1；脚本执行后按完整节点内容保守映射，无法唯一匹配或重复来源冲突记为 0。
+- `processing.disabledSteps` 支持上述六个固定标识，不允许重复或未知值；停用某步骤只跳过执行并保留原参数，不改变未停用时的默认行为。订阅导出与节点预览遵守 `script` 停用（回归：`TestNodeStepsDefaultAndStage`、`TestNodeStepsDisabledAndExport`、`TestProcessStagedDisabledStepsPreserveConfig`）。
+- 组合订阅导出同样遵守 `processing.disabledSteps` 的 `script` 停用：`internal/manager/collections.go` 的 `gather` 在脚本步骤被禁用时跳过 `runScript` 并保留脚本与处理配置（回归：`TestCollectionDisabledScriptExportAndRestart`）。组合编辑表单提供与订阅一致的六步启停开关（过滤/重命名/去重/命名模板/排序/脚本）及命名模板输入，保存时保留原有 `processing.disabledSteps`、`nameTemplate` 与未知字段（回归：`TestAssetsWave18CollectionStepsAndProcessingPreserve`）。
+- 节点预览与其他重型请求共用受控额度：队列满返回 503 + `Retry-After: 2`，等待超时 504，处理失败/无剩余节点 422，未知资源 404。
+
+### 模板文件绑定（`templateFileId`）
+
+- 订阅 `spec` 可用 `templateFileId` 引用同空间本地文件作为配置模板；与内联 `template` 互斥，仅订阅可设置，文件资源不能设置。引用的 ID 必须通过资源 ID 校验，目标文件必须是 `source=local` 的本地文件且自身不得再引用模板；不满足返回 400（兼容写入包装为 `INVALID_REQUEST`）。内联 `template` 上限 1 MiB；被引用文件内容受文件资源上限约束。
+- 删除仍被订阅引用的模板文件返回 409，不会静默解除引用。模板在导出目标为空、`clash`、`mihomo`、`surge` 时生效；其他目标不使用配置模板。引用文件缺失、被改为远程或嵌套引用时导出返回 422 明确报错，不回退默认模板。
+- 模板文件内容变化或回滚会改变依赖订阅的 ETag，并使普通导出、分享导出与强制刷新缓存穿透（回归：`TestTemplateRefValidationAndLifecycle`、`TestTemplateRefExportCacheShareAndPenetration`、`TestTemplateRefInvalidNotSilentDefault`）。兼容写入支持 `templateFileId`；自动化受限令牌的 `PUT` 即使具备 `write` 权限也不得新增或更换 `templateFileId`（403）。
+
+### 恢复预检（`POST /api/v1/restore/preview`）
+
+- 仅管理域私有接口，要求管理密钥/登录会话与同源；自动化令牌返回 403；仅 `POST`（其他方法 405 且 `Allow: POST`）；`Content-Type` 必须为 `application/gzip`（否则 415）；请求体上限 64 MiB；与恢复共用重型请求额度（队列满 503 + `Retry-After: 2`，超时 504）。
+- 预检复用真实恢复的完整校验流：gzip/tar 可读且尾部完整；仅普通文件；唯一 `manifest.json` 且 `format=1`（旧清单缺少 `fingerprint` 允许，存在时须与实际内容指纹一致）；资源条目名必须为 `<资源ID>.json`、ID 合法且不重复、最多 256 个资源、单条 ≤8 MiB、合计不超过当前空间 `MANAGER_MAX_BYTES`；记录 JSON 不得含未知字段或多文档；记录 ID 与文件名一致、`Spec` 通过校验、`ShareDigest` 为空或 64 位小写十六进制。损坏、路径穿越、重复项与超限分别按 400/507 拒绝。
+- 成功返回裸 JSON `{subscriptions,files,added,changed,removed,unchanged,fingerprint}`，仅计数与内容指纹，不含正文、URL、请求头或凭据；差异按当前空间资源内容摘要统计。预检只读：不写入资源、不生成恢复前安全快照、不残留暂存目录；工作台在预检确认后才发起真正恢复，预检失败会取消恢复（回归：`TestPreviewRestoreDiffReadOnly`、`TestPreviewRestoreRejectsInvalidArchives`、`TestPreviewRestoreLegacyManifest`、`TestRestorePreviewStudioRoute`）。
+
+### 可撤销短链别名（`/share/s/{alias}/{token}`）
+
+- 签发分享令牌（`POST /api/v1/token`、兼容 `/api/token` 等）可带可选 `alias`：3–32 字节小写字母、数字或连字符，首尾必须为字母或数字，同一空间内唯一。**别名必须搭配随机令牌**：填写自定义 `token` 时再带 `alias` 会被拒绝；令牌仍由服务端随机生成且明文只返回一次。
+- 带别名签发成功时响应额外返回 `shortPath: "/share/s/{alias}/{token}"`；列表只返回 `alias` 与授权元数据，不返回明文令牌。别名仅保存在授权记录中，磁盘仍只保存令牌摘要，不保存明文。
+- `GET /share/s/{alias}/{token}` 仅在别名与令牌摘要同时匹配且授权可用时生效，核销一次次数、更新 `lastUsedAt`、记录最近访问并复用原目标导出与缓存行为；别名不匹配、令牌错误、过期、次数用尽或已撤销统一返回 404，拒绝访问不记录用户输入；非 GET 也返回 404。别名与令牌按空间隔离，主站与子站可各自使用相同别名；按 ID 或明文撤销后别名立即失效且可重新签发；旧授权记录没有别名仍可加载，但不能走短链（回归：`TestAliasIssueConsumeListAndReload`、`TestShortShareMainSubDomainAndCompat`、`TestShortShareConcurrentConsume`）。
+
+### 操作审计（`GET /api/v1/audit`）
+
+- 仅管理域管理员可读（自动化令牌 403、匿名 401、跨源 403、非 GET 405 且 `Allow: GET`），返回裸 JSON `{items:[{at,method,action,status,actor}]}`，新到旧排序。`at` 为 UTC RFC3339；`action` 为固定中文白名单（未知写路由归为“写操作”）；`actor` 仅 `admin` 或 `automation`。
+- 记录范围：经管理域鉴权后进入工作台分发的 `/api/v1/*` 写请求（`POST`/`PUT`/`PATCH`/`DELETE`）。显式排除 `restore/preview`、`config-check`、`audit` 及所有读请求/OPTIONS；旧 `/manage/<key>/api/*` 直接写入、分享下载与未通过鉴权的请求不在范围内。记录不含请求路径、资源名/ID、正文、IP、令牌或错误原文。
+- 存储：每个空间独立 `audit/operations.json`（目录 0700、文件 0600、上限 256 KiB、最近 200 条、32 分片锁、临时文件原子替换），重启后保留；审计写入失败被忽略，不影响业务响应；不进入整站备份。它不是防篡改或全站安全审计日志（回归：`TestStudioAuditWriteCoverageAndRedaction`、`TestStudioAuditPersistenceRestartIsolationAndFailure`、`TestStudioAuditRetainsLatest200`）。
+
+### 可复现隔离压测（1 CPU / 256 MB / 无 swap）
+
+可复跑命令（使用本机 Docker，仅临时容器与临时镜像标签，退出即清理；报告写入 `.pi-batch/stress15/`）：
+
+```bash
+scripts/stress/run.sh --short                 # 快速复测
+scripts/stress/run.sh --full                  # 100/500/1000/3000 节点、并发冷/热、刷新/备份恢复与持续循环
+scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/快照并发重叠与逐秒采样
+```
+
+容器参数固定为 `--network none --cpus 1 --memory 256m --memory-swap 256m`，服务环境固定 `GOMAXPROCS=1 GOMEMLIMIT=144MiB MAX_CONCURRENT_CONVERSIONS=1 MANAGER_CONCURRENCY=1 MANAGER_MAX_QUEUE=4`。这是容器内隔离复现，**不等同于 Fly.io 生产实测**：容器仅回环网络与合成数据，未覆盖 Fly Proxy/TLS、外网订阅源、Gist、WebAuthn、设备健康上报与真实 Volume 行为。
+
+第15批长模式（`--long`，2026-12-24 实际运行 121.80 s，退出码 0，passed=true）观测结果：
+
+| 指标 | 实测值 |
+|---|---|
+| cgroup `memory.max` / `memory.swap.max` | 268435456 / 0 |
+| `cpu.max` | `100000 100000`（1 核） |
+| 整容器 `memory.peak` | 86,224,896 B（含服务、驱动与页缓存） |
+| 服务进程 `VmHWM` / 采样最大 `VmRSS` | 80,156 kB / 68,288 kB |
+| 驱动进程 `VmHWM` | 13,124 kB |
+| `oom_kill` 增量 / `memory.events` 增量 | 0 / 全 0 |
+| 长模式导出 | 13,774 次全部 200（缓存命中 10,329），P95 50.13 ms |
+| 长模式刷新 / 快照 | 78 次全部 200（P95 112.71 ms）/ 40 次全部 201（P95 54.41 ms） |
+| 长模式拥塞（8 并发冷导出） | 200:5 / 503:3，503 均带 `Retry-After=2` |
+| 冷/热分相（10 并发） | 冷 200:5 / 503:5（`Retry-After=2`）；热 200:10 且缓存命中 10，P95 3.58 ms |
+| 场景 P95（100/500/1000/3000 节点导出） | 7.13 / 19.01 / 27.98 / 73.75 ms |
+| 其他场景 P95 | JS 操作 18.94 ms；5000 规则 18.69 ms；1500 节点组合 35.47 ms |
+| 长模式 `/data` 逻辑字节 / 文件数 | 9,185,341 → 10,179,029（+993,688）/ 63 → 71 |
+| 整轮 `/data` 逻辑字节增量 | +12,403,339 B（容器文件系统可用空间 -77,111,296 B） |
+| 恢复一致性 | 恢复前后 4 个目标导出 sha256 一致 |
+
+口径与限制：
+
+- `memory.peak` 是整容器峰值，包含服务、压测驱动与页缓存；服务独立内存以 `/proc/<pid>/status` 的 `VmHWM` 近似，**不是 Go 堆指标**。长模式 1 秒采样，峰值为采样点最大值而非瞬时精确峰值；磁盘增长为 `/data` 逻辑字节差值，不是块级写入量。
+- 冷请求 503 是 1 并发 + 4 队列下的合规早拒绝（带 `Retry-After`），不计为成功；任何非预期状态码、节点数不符或空正文判失败。
+- 本次未覆盖 10000 节点上限、备份超限拒绝、人工 OOM、真实外网源、Gist、WebAuthn、设备健康上报；`SSRF_BLOCK_PRIVATE=false` 仅用于容器内 127.0.0.1 合成 mock 源，生产默认 `true` 未在本次压测中验证。`oom_kill=0` 仅表示本次运行未发生，不代表生产永不 OOM。
 
 ## 通行密钥与版本比较
 

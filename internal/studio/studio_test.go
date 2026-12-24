@@ -630,3 +630,400 @@ func TestAssetsWave12NotificationsAndDeviceHealth(t *testing.T) {
 		}
 	}
 }
+
+// TestAssetsWave14CompatLinkAndSensitiveMasks 验证转换链接编码与敏感输入脱敏的前端契约。
+func TestAssetsWave14CompatLinkAndSensitiveMasks(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`id="backendUrlInput"`,
+		`id="toggleBackendUrlBtn"`,
+		`id="substoreKeyInput"`,
+		`id="toggleSubstoreKeyBtn"`,
+		`id="specUrlsToggleBtn"`,
+		`id="specHeadersToggleBtn"`,
+		"展开查看编辑",
+		`type="password"`,
+		`autocomplete="off"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 14 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"parseConvertInput",
+		"buildCompatLink",
+		"copyCompatLink",
+		"😂",
+		"SECRET_REVEAL_MS",
+		"30000",
+		"visibilitychange",
+		"setBackendVisible",
+		"setSubstoreVisible",
+		"hideGlobalSecrets",
+		"resetEditorSecrets",
+		"renderEditorSecret",
+		"readEditorSecret",
+		"toggleEditorSecret",
+		"8192",
+		"无法无损表达",
+		"保留分隔符",
+		"MASK_TEXT",
+		"toggleBackendUrlBtn",
+		"toggleSubstoreKeyBtn",
+		"specUrlsToggleBtn",
+		"specHeadersToggleBtn",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 14 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage", "http://", "https://"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+	css := string(studioCSS)
+	for _, want := range []string{".secret-row .btn", ".input[readonly]"} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("样式缺少第 14 批约定 %q", want)
+		}
+	}
+}
+
+// TestAssetsWave15SubscriptionNodesAndSystemGroups 验证订阅节点弹窗、系统分组折叠与转换链接修正的前端契约。
+func TestAssetsWave15SubscriptionNodesAndSystemGroups(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`id="nodesDialog"`,
+		`id="nodesTitle"`,
+		`id="nodesSubtitle"`,
+		`id="nodesError"`,
+		`id="nodesState"`,
+		`id="nodesSummary"`,
+		`id="nodesQueryForm"`,
+		`id="nodesQueryInput"`,
+		`id="nodesProtocolSelect"`,
+		`id="nodesSourceSelect"`,
+		`id="nodesQueryBtn"`,
+		`id="nodesResetBtn"`,
+		`id="nodesTableWrap"`,
+		`id="nodesTable"`,
+		`id="nodesTableBody"`,
+		`id="nodesEmpty"`,
+		`id="nodesPagination"`,
+		`id="nodesPrevBtn"`,
+		`id="nodesNextBtn"`,
+		`id="nodesPageInfo"`,
+		`id="systemGroupStatus"`,
+		`id="systemGroupBackup"`,
+		`id="systemGroupGist"`,
+		`id="systemGroupAccess"`,
+		"运行状态",
+		"备份与恢复",
+		"Gist 同步与发布",
+		"访问与密钥",
+		`id="systemStatus"`,
+		`id="metricsList"`,
+		`id="backupStatusText"`,
+		`id="gistToken"`,
+		`id="backendUrlInput"`,
+		`id="substoreKeyInput"`,
+		`id="notifyPanel"`,
+		`id="passkeyPanel"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 15 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"openNodes",
+		"loadNodes",
+		"renderNodes",
+		"buildNodesQuery",
+		"resetNodesState",
+		"closeNodesDialog",
+		"nodesSeq",
+		"nodesQueryForm",
+		"nodesQueryInput",
+		"nodesProtocolSelect",
+		"nodesSourceSelect",
+		"nodesPrevBtn",
+		"nodesNextBtn",
+		"nodesPageInfo",
+		"nodesTableBody",
+		"nodesEmpty",
+		"nodesError",
+		"nodesSummary",
+		"/nodes?",
+		"pageSize=50",
+		"page=",
+		"q=",
+		"protocol=",
+		"source=",
+		"raw",
+		"filtered",
+		"duplicates",
+		"final",
+		"protocols",
+		"sources",
+		"rate",
+		"未知",
+		"节点",
+		"原始",
+		"过滤移除",
+		"去重移除",
+		"最终",
+		"readConvertSources",
+		"parseConvertInput",
+		"submitConvert",
+		"转换链接",
+		"无法无损表达",
+		"保留分隔符",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 15 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage", "兼容链接", "旧版兼容", "nodesQueryInput').addEventListener('input'"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应包含 %q", forbidden)
+		}
+	}
+	if strings.Contains(script, "兼容链接") || strings.Contains(page, "兼容链接") {
+		t.Fatal("界面不应出现旧版兼容字眼")
+	}
+	css := string(studioCSS)
+	for _, want := range []string{".nodes-table", "overflow-x: auto", ".system-group", ".kind-nav"} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("样式缺少第 15 批约定 %q", want)
+		}
+	}
+}
+
+// TestAssetsWave16SubscriptionFlowAndTemplateFile 验证订阅处理流程、节点步骤效果与本地模板文件选择的前端契约。
+func TestAssetsWave16SubscriptionFlowAndTemplateFile(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`id="specFlowPanel"`,
+		`id="specFlowSteps"`,
+		`id="specStepFilter"`,
+		`id="specStepRename"`,
+		`id="specStepDeduplicate"`,
+		`id="specStepTemplate"`,
+		`id="specStepSort"`,
+		`id="specStepScript"`,
+		`id="specExcludePending"`,
+		`id="specTemplateFile"`,
+		`id="specTemplateGoFilesBtn"`,
+		`id="specTemplateFileMissing"`,
+		`id="specTemplateFileHelp"`,
+		`id="nodesStageSelect"`,
+		`id="nodesStageHint"`,
+		`id="nodesSteps"`,
+		"处理流程（按执行顺序）",
+		"disabledSteps",
+		"同空间本地文件",
+		"查看阶段",
+		"最终结果",
+		"前往文件管理",
+		"回滚版本",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 16 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"disabledSteps",
+		"specStepFilter",
+		"templateFileId",
+		"specTemplateFile",
+		"renderTemplateFileOptions",
+		"syncTemplateFileField",
+		"applyPendingExclude",
+		"appendExcludePattern",
+		"exactExcludePattern",
+		"escapeRegexLiteral",
+		"renderNodesSteps",
+		"changeNodesStage",
+		"excludeNodeToEditor",
+		"pendingExclude",
+		"nodesStageSelect",
+		"nodesSteps",
+		"stage=",
+		"payload.steps",
+		"排除此节点",
+		"待确认",
+		"未自动保存",
+		"缺失文件",
+		"回滚版本",
+		"normalizeList(files)",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 16 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+	css := string(studioCSS)
+	for _, want := range []string{".flow-steps", ".flow-step", ".nodes-step", ".node-exclude-btn", ".step-disabled"} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("样式缺少第 16 批约定 %q", want)
+		}
+	}
+}
+
+// TestAssetsWave17RestorePreviewAliasAudit 验证本地恢复预检、设备分享短链与操作审计面板的前端契约。
+func TestAssetsWave17RestorePreviewAliasAudit(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		"id=\"restorePreviewDialog\"",
+		"id=\"restorePreviewScope\"",
+		"id=\"restorePreviewCounts\"",
+		"id=\"restorePreviewAdded\"",
+		"id=\"restorePreviewChanged\"",
+		"id=\"restorePreviewRemoved\"",
+		"id=\"restorePreviewUnchanged\"",
+		"id=\"restorePreviewSubscriptions\"",
+		"id=\"restorePreviewFiles\"",
+		"id=\"restorePreviewFingerprint\"",
+		"id=\"restorePreviewConfirmBtn\"",
+		"id=\"restorePreviewCancelBtn\"",
+		"id=\"tokenAlias\"",
+		"id=\"tokenShortWrap\"",
+		"id=\"tokenShortValue\"",
+		"id=\"tokenShortCopyBtn\"",
+		"id=\"tokenShortToggleBtn\"",
+		"id=\"systemGroupAudit\"",
+		"id=\"auditRefreshBtn\"",
+		"id=\"auditList\"",
+		"id=\"auditListState\"",
+		"新增",
+		"变更",
+		"移除",
+		"未变更",
+		"资源快照范围",
+		"不包含组合订阅",
+		"操作审计",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 17 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/restore/preview",
+		"restoreSeq",
+		"resetRestorePreview",
+		"showRestorePreview",
+		"finishRestorePreview",
+		"restorePreviewDialog",
+		"restorePreviewAdded",
+		"restorePreviewSubscriptions",
+		"alias",
+		"shortPath",
+		"/share/s/",
+		"currentSpaceOrigin",
+		"renderTokenShort",
+		"setTokenShortVisible",
+		"clearTokenSensitive",
+		"tokenShortValue",
+		"tokenAlias",
+		"loadAudit",
+		"renderAudit",
+		"auditActorLabel",
+		"/audit",
+		"systemGroupAudit",
+		"auditRefreshBtn",
+		"auditListState",
+		"操作审计",
+		"管理员",
+		"自动化",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 17 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage", "http://", "https://"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+	css := string(studioCSS)
+	for _, want := range []string{
+		".restore-counts",
+		".restore-count",
+		".audit-item",
+		".audit-head",
+		".audit-meta",
+		".audit-status",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("样式缺少第 17 批约定 %q", want)
+		}
+	}
+}
+
+// TestAssetsWave18CollectionStepsAndProcessingPreserve 验证组合编辑器的六步启停、命名模板与旧处理配置保留契约。
+func TestAssetsWave18CollectionStepsAndProcessingPreserve(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`id="colFlowPanel"`,
+		`id="colFlowSteps"`,
+		`id="colStepFilter"`,
+		`id="colStepRename"`,
+		`id="colStepDeduplicate"`,
+		`id="colStepTemplate"`,
+		`id="colStepSort"`,
+		`id="colStepScript"`,
+		`id="colFlowHint"`,
+		`id="colNameTemplate"`,
+		"停用步骤会写入 processing.disabledSteps",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 18 批组合处理标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"STEP_FIELD_IDS",
+		"applyDisabledSteps",
+		"readDisabledSteps",
+		"applyDisabledSteps('colStep', processing.disabledSteps)",
+		"readDisabledSteps('colStep')",
+		"colNameTemplate",
+		"delete processing.nameTemplate",
+		"delete processing.disabledSteps",
+		"state.collectionEditing.group",
+		"JSON.parse(JSON.stringify(state.collectionEditing.group))",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 18 批组合处理约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}

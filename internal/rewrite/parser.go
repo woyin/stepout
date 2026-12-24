@@ -11,6 +11,7 @@ package rewrite
 
 import (
 	"context"
+	"errors"
 	"log"
 	"regexp"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/script-hub-org/script-hub/internal/config"
 	"github.com/script-hub-org/script-hub/internal/httpclient"
 	"github.com/script-hub-org/script-hub/internal/metrics"
+	"github.com/script-hub-org/script-hub/internal/ssrf"
 	"github.com/script-hub-org/script-hub/internal/types"
 )
 
@@ -225,6 +227,22 @@ func (p *Parser) incFetchError() {
 	}
 }
 
+// classifyFetchError 将抓取错误映射为固定类别，避免日志写入 URL、host 或原始错误文本。
+func classifyFetchError(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, ssrf.ErrBlocked):
+		return "ssrf_blocked"
+	default:
+		return "fetch_failed"
+	}
+}
+
 // Parse fetches remote content and converts rewrite rules to the target format.
 func (p *Parser) Parse(ctx context.Context, input ParseInput) (ParseOutput, error) {
 	var body string
@@ -249,7 +267,7 @@ func (p *Parser) Parse(ctx context.Context, input ParseInput) (ParseOutput, erro
 					content, status, err := p.client.GetWithHeaders(ctx, url, reqHeaders)
 					failed[idx] = err != nil || status != 200
 					if err != nil {
-						log.Printf("rewrite fetch error for %s: %v", url, err)
+						log.Printf("rewrite fetch error: source=%d category=%s", idx+1, classifyFetchError(err))
 						p.incFetchError()
 						return
 					}

@@ -45,19 +45,24 @@ type RefreshPolicy struct {
 }
 
 func revision(r Record) string {
-	return digest(r.ID + "@" + r.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	base := r.ID + "@" + r.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	if r.TemplateDigest != "" {
+		base += "\x00" + r.TemplateDigest
+	}
+	return digest(base)
 }
 
 type Spec struct {
-	Script     string               `json:"script,omitempty"`
-	Template   string               `json:"template,omitempty"`
-	Refresh    RefreshPolicy        `json:"refresh,omitempty"`
-	Name       string               `json:"name"`
-	Source     string               `json:"source"` // local or remote
-	Content    string               `json:"content,omitempty"`
-	URLs       []string             `json:"urls,omitempty"`
-	Headers    map[string]string    `json:"headers,omitempty"`
-	Processing subscription.Options `json:"processing,omitempty"`
+	Script         string               `json:"script,omitempty"`
+	Template       string               `json:"template,omitempty"`
+	TemplateFileID string               `json:"templateFileId,omitempty"`
+	Refresh        RefreshPolicy        `json:"refresh,omitempty"`
+	Name           string               `json:"name"`
+	Source         string               `json:"source"` // local or remote
+	Content        string               `json:"content,omitempty"`
+	URLs           []string             `json:"urls,omitempty"`
+	Headers        map[string]string    `json:"headers,omitempty"`
+	Processing     subscription.Options `json:"processing,omitempty"`
 }
 type Record struct {
 	ID               string                     `json:"id"`
@@ -67,6 +72,7 @@ type Record struct {
 	ShareDigest      string                     `json:"shareDigest,omitempty"`
 	SubStore         map[string]json.RawMessage `json:"substore,omitempty"`
 	SubStorePosition int64                      `json:"substorePosition,omitempty"`
+	TemplateDigest   string                     `json:"-"`
 }
 type Summary struct {
 	ID        string    `json:"id"`
@@ -84,11 +90,14 @@ func (r Record) Summary() Summary {
 // resourceMeta deliberately excludes URLs, headers and content. The index is rebuilt
 // once at startup; mutations publish disk data before updating this small index.
 type resourceMeta struct {
-	Summary     Summary
-	Refresh     RefreshPolicy
-	ShareDigest string
-	Digest      string
-	Position    int64
+	Summary        Summary
+	Refresh        RefreshPolicy
+	ShareDigest    string
+	Digest         string
+	Position       int64
+	TemplateFileID string
+	ContentDigest  string
+	TemplateDigest string
 }
 
 func metadataFor(r Record) resourceMeta {
@@ -97,10 +106,29 @@ func metadataFor(r Record) resourceMeta {
 	b, _ := json.Marshal(semantic)
 	policy := r.Spec.Refresh
 	policy.Targets = append([]string(nil), policy.Targets...)
-	return resourceMeta{r.Summary(), policy, r.ShareDigest, digest(string(b)), r.SubStorePosition}
+	contentDigest := ""
+	if r.Kind == "files" {
+		contentDigest = digest(r.Spec.Content)
+	}
+	return resourceMeta{
+		Summary:        r.Summary(),
+		Refresh:        policy,
+		ShareDigest:    r.ShareDigest,
+		Digest:         digest(string(b)),
+		Position:       r.SubStorePosition,
+		TemplateFileID: r.Spec.TemplateFileID,
+		ContentDigest:  contentDigest,
+	}
 }
 func (m resourceMeta) record() Record {
-	return Record{ID: m.Summary.ID, Kind: m.Summary.Kind, UpdatedAt: m.Summary.UpdatedAt, ShareDigest: m.ShareDigest, Spec: Spec{Refresh: m.Refresh}}
+	return Record{
+		ID:             m.Summary.ID,
+		Kind:           m.Summary.Kind,
+		UpdatedAt:      m.Summary.UpdatedAt,
+		ShareDigest:    m.ShareDigest,
+		Spec:           Spec{Refresh: m.Refresh},
+		TemplateDigest: m.TemplateDigest,
+	}
 }
 
 type Store struct {
@@ -223,6 +251,7 @@ func (s *Store) Meta(kind, id string) (resourceMeta, error) {
 		return resourceMeta{}, ErrNotFound
 	}
 	m.Refresh.Targets = append([]string(nil), m.Refresh.Targets...)
+	m.TemplateDigest = s.templateTokenForMetaLocked(m)
 	return m, nil
 }
 func ValidateSpec(kind string, s Spec) error {
@@ -347,7 +376,7 @@ func CheckShare(r Record, token string) bool {
 	return r.ShareDigest != "" && len(token) == 64 && subtle.ConstantTimeCompare([]byte(digest(token)), []byte(r.ShareDigest)) == 1
 }
 func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
-func (s *Store) get(id string) (Record, error) {
+func (s *Store) getRaw(id string) (Record, error) {
 	if !resourceID.MatchString(id) {
 		return Record{}, ErrNotFound
 	}
@@ -367,6 +396,14 @@ func (s *Store) get(id string) (Record, error) {
 	if r.ID != id || (r.Kind != "subscriptions" && r.Kind != "files") {
 		return Record{}, errors.New("invalid stored resource")
 	}
+	return r, nil
+}
+func (s *Store) get(id string) (Record, error) {
+	r, err := s.getRaw(id)
+	if err != nil {
+		return Record{}, err
+	}
+	r.TemplateDigest = s.templateTokenForRecordLocked(r)
 	return r, nil
 }
 func (s *Store) Get(kind, id string) (Record, error) {
@@ -425,6 +462,7 @@ func (s *Store) SaveVersion(kind, id string, spec Spec, expected string) (Record
 		r.SubStore = old.SubStore
 		r.SubStorePosition = old.SubStorePosition
 	}
+	r.TemplateDigest = s.templateTokenForRecordLocked(r)
 	if err := s.put(r); err != nil {
 		return Record{}, err
 	}
@@ -443,6 +481,13 @@ func (s *Store) Delete(kind, id string) error {
 	return s.deleteLocked(r)
 }
 func (s *Store) deleteLocked(r Record) error {
+	if r.Kind == "files" {
+		for _, m := range s.index {
+			if m.Summary.Kind == "subscriptions" && m.TemplateFileID == r.ID {
+				return fmt.Errorf("%w: template file is referenced by a subscription", ErrConflict)
+			}
+		}
+	}
 	if err := os.Remove(s.path(r.ID)); err != nil {
 		return err
 	}

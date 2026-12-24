@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/script-hub-org/script-hub/internal/manager"
 )
 
 // authorizeScopedToken 校验受限 Bearer 令牌并仅放行其绑定资源的最小请求集。
@@ -32,6 +34,7 @@ func (s *Server) authorizeScopedToken(w http.ResponseWriter, r *http.Request, to
 		writeScopedUnavailable(w)
 		return true
 	}
+	r = r.WithContext(manager.WithScopedAutomation(r.Context()))
 	s.dispatchScoped(w, r, rec.Role)
 	return true
 }

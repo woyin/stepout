@@ -50,6 +50,9 @@ func documentFor(r Record) subStoreDocument {
 	if r.Spec.Template != "" {
 		setSubStore(doc, "template", r.Spec.Template)
 	}
+	if r.Spec.TemplateFileID != "" {
+		setSubStore(doc, "templateFileId", r.Spec.TemplateFileID)
+	}
 	return doc
 }
 func subStoreString(doc subStoreDocument, key string) (string, error) {
@@ -145,7 +148,7 @@ func recordFromDocument(kind string, doc subStoreDocument, old Record) (Record, 
 		}
 		spec.Headers = normalized
 	}
-	if err := applySubStoreFlatFields(doc, &spec); err != nil {
+	if err := applySubStoreTemplateFields(doc, &spec); err != nil {
 		return Record{}, err
 	}
 	if value, ok := doc["processing"]; ok {
@@ -178,7 +181,7 @@ func recordFromDocument(kind string, doc subStoreDocument, old Record) (Record, 
 	for k, v := range doc {
 		r.SubStore[k] = append(json.RawMessage(nil), v...)
 	}
-	for _, k := range []string{"name", "source", "id", "_id", "subscriptions", "processing", "script", "template"} {
+	for _, k := range []string{"name", "source", "id", "_id", "subscriptions", "processing", "script", "template", "templateFileId"} {
 		delete(r.SubStore, k)
 	}
 	if source == "local" {
@@ -288,7 +291,7 @@ func (s *Store) subStoreSave(kind, name string, patch subStoreDocument, create b
 		}
 		r.SubStorePosition = first - 1
 	}
-	if err := s.put(r); err != nil {
+	if err := s.saveRecordLocked(&r); err != nil {
 		return Record{}, err
 	}
 	return r, nil

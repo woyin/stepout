@@ -28,6 +28,7 @@ import (
 	"github.com/script-hub-org/script-hub/internal/frontend"
 	"github.com/script-hub-org/script-hub/internal/rewrite"
 	"github.com/script-hub-org/script-hub/internal/rule"
+	"github.com/script-hub-org/script-hub/internal/ssrf"
 	"github.com/script-hub-org/script-hub/internal/types"
 	"github.com/script-hub-org/script-hub/internal/util"
 )
@@ -81,7 +82,7 @@ func (s *Server) rewriteParserHandler(w http.ResponseWriter, r *http.Request) {
 		return s.rewriteParser.Parse(r.Context(), input)
 	}, queryParams["refresh"] == "true")
 	if err != nil {
-		log.Printf("rewriteParser error: %v", err)
+		log.Printf("rewriteParser error: category=%s", classifyConversionError(err))
 		s.metrics.IncConversionError()
 		http.Error(w, "Rewrite parse error", statusForError(err))
 		return
@@ -122,7 +123,7 @@ func (s *Server) ruleParserHandler(w http.ResponseWriter, r *http.Request) {
 		return s.parseRules(r.Context(), input, ck)
 	}, queryParams["refresh"] == "true")
 	if err != nil {
-		log.Printf("ruleParser error: %v", err)
+		log.Printf("ruleParser error: category=%s", classifyConversionError(err))
 		s.metrics.IncConversionError()
 		http.Error(w, "Rule parse error", statusForError(err))
 		return
@@ -343,7 +344,7 @@ func (s *Server) runConvert(ctx context.Context, req convertRequest, args map[st
 			return s.rewriteParser.Parse(ctx, input)
 		}, args["refresh"] == "true")
 		if err != nil {
-			log.Printf("api rewriteParser error: %v", err)
+			log.Printf("api rewriteParser error: category=%s", classifyConversionError(err))
 			s.metrics.IncConversionError()
 			return nil, statusForError(err)
 		}
@@ -364,7 +365,7 @@ func (s *Server) runConvert(ctx context.Context, req convertRequest, args map[st
 			return s.parseRules(ctx, input, ck)
 		}, args["refresh"] == "true")
 		if err != nil {
-			log.Printf("api ruleParser error: %v", err)
+			log.Printf("api ruleParser error: category=%s", classifyConversionError(err))
 			s.metrics.IncConversionError()
 			return nil, statusForError(err)
 		}
@@ -459,7 +460,7 @@ func (s *Server) convertWithCacheContext(ctx context.Context, ck, source, target
 				return conversionResult{output: o}, nil
 			}
 			if err := s.cache.Set(ck, rd); err != nil {
-				log.Printf("缓存写入失败: %v", err)
+				log.Printf("缓存写入失败: category=%s", classifyConversionError(err))
 				if force {
 					if rd.File != nil {
 						rd.File.Close()
@@ -508,6 +509,26 @@ func withCacheStatus(out types.ResponseWriter, state string) types.ResponseWrite
 	headers["X-ScriptHub-Cache"] = state
 	rd.Headers = headers
 	return rd
+}
+
+// classifyConversionError 将转换错误映射为固定类别，避免日志泄露 URL、host 或原始错误文本。
+func classifyConversionError(err error) string {
+	switch {
+	case err == nil:
+		return "none"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, cache.ErrCapacity):
+		return "cache_capacity"
+	case errors.Is(err, cache.ErrUnavailable):
+		return "cache_unavailable"
+	case errors.Is(err, ssrf.ErrBlocked):
+		return "ssrf_blocked"
+	default:
+		return "conversion_failed"
+	}
 }
 
 // statusForError 将解析器返回的错误映射为合适的 HTTP 状态码。

@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -239,91 +238,14 @@ func (s *Store) Restore(reader io.Reader) (int, error) {
 			os.RemoveAll(stage)
 		}
 	}()
-	gz, err := gzip.NewReader(io.LimitReader(reader, backupLimit+1))
-	if err != nil {
-		return 0, fmt.Errorf("%w: invalid gzip backup", ErrInvalid)
-	}
-	defer gz.Close()
-	decoded := &budgetReader{src: gz, left: s.maxBytes + (1 << 20)}
-	tr := tar.NewReader(decoded)
-	seen := map[string]bool{}
 	restoredIndex := map[string]resourceMeta{}
-	count := 0
-	manifest := false
-	var used int64
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return 0, fmt.Errorf("%w: invalid backup archive", ErrInvalid)
-		}
-		if header.Typeflag != tar.TypeReg || header.Size < 0 || header.Size > MaxDocumentBytes {
-			return 0, ErrInvalid
-		}
-		if header.Name == "manifest.json" {
-			if manifest {
-				return 0, ErrInvalid
-			}
-			var m struct {
-				Format    int       `json:"format"`
-				CreatedAt time.Time `json:"createdAt"`
-			}
-			if header.Size > 4096 || json.NewDecoder(tr).Decode(&m) != nil || m.Format != 1 {
-				return 0, ErrInvalid
-			}
-			manifest = true
-			continue
-		}
-		id := strings.TrimSuffix(header.Name, ".json")
-		if header.Name != id+".json" || !resourceID.MatchString(id) || seen[id] {
-			return 0, ErrInvalid
-		}
-		seen[id] = true
-		count++
-		if count > MaxResources {
-			return 0, ErrLimit
-		}
-		var r Record
-		decoder := json.NewDecoder(io.LimitReader(tr, MaxDocumentBytes+1))
-		decoder.DisallowUnknownFields()
-		if err = decoder.Decode(&r); err != nil {
-			return 0, ErrInvalid
-		}
-		var extra any
-		if decoder.Decode(&extra) != io.EOF {
-			return 0, ErrInvalid
-		}
-		if r.ID != id || ValidateSpec(r.Kind, r.Spec) != nil {
-			return 0, ErrInvalid
-		}
-		if r.ShareDigest != "" && (len(r.ShareDigest) != 64 || strings.Trim(r.ShareDigest, "0123456789abcdef") != "") {
-			return 0, ErrInvalid
-		}
-		r.UpdatedAt = time.Now().UTC()
+	visit := func(r Record, data []byte) error {
 		restoredIndex[r.ID] = metadataFor(r)
-		b, err := json.Marshal(r)
-		if err != nil {
-			return 0, err
-		}
-		if len(b) > MaxDocumentBytes {
-			return 0, ErrLimit
-		}
-		used += int64(len(b))
-		if used > s.maxBytes {
-			return 0, ErrLimit
-		}
-		if err = os.WriteFile(filepath.Join(stage, id+".json"), b, 0600); err != nil {
-			return 0, err
-		}
+		return os.WriteFile(filepath.Join(stage, r.ID+".json"), data, 0600)
 	}
-	// Consume gzip's footer to reject truncated streams and checksum failures before switching.
-	if _, err = io.Copy(io.Discard, decoded); err != nil {
-		return 0, ErrInvalid
-	}
-	if !manifest {
-		return 0, ErrInvalid
+	_, count, err := parseBackup(reader, s.maxBytes, visit)
+	if err != nil {
+		return 0, err
 	}
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()

@@ -14,6 +14,7 @@ type grantInput struct {
 	Token      string                              `json:"token"`
 	Exp        int64                               `json:"exp"`
 	DeviceName string                              `json:"deviceName"`
+	Alias      string                              `json:"alias"`
 	Payload    *struct{ Type, Name, Token string } `json:"payload"`
 	Options    struct {
 		Mode, ExpiresIn, Token string
@@ -26,7 +27,7 @@ type grantInput struct {
 
 // grant 转换毫秒时间戳，未知过期选项拒绝签发，防止意外永久授权。
 func (in grantInput) grant() (grants.Grant, error) {
-	g := grants.Grant{Kind: in.Type, Name: in.Name, Count: in.Count, Token: in.Token, Expires: in.Exp / 1000, DeviceName: in.DeviceName}
+	g := grants.Grant{Kind: in.Type, Name: in.Name, Count: in.Count, Token: in.Token, Expires: in.Exp / 1000, DeviceName: in.DeviceName, Alias: in.Alias}
 	if in.Payload != nil {
 		g.Kind = in.Payload.Type
 		g.Name = in.Payload.Name
@@ -152,7 +153,15 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issued, err := h.grants.Issue(g)
-	h.groupResponse(w, err, 200, map[string]string{"token": issued.Token, "id": issued.ID})
+	if err != nil {
+		h.groupResponse(w, err, 200, nil)
+		return
+	}
+	data := map[string]string{"token": issued.Token, "id": issued.ID}
+	if issued.Alias != "" {
+		data["shortPath"] = "/share/s/" + issued.Alias + "/" + issued.Token
+	}
+	h.groupResponse(w, nil, 200, data)
 }
 
 // namedShare 仅分发命名分享，保留旧的 ID 分享入口。每次访问均核销，包括缓存命中。

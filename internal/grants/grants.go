@@ -44,6 +44,10 @@ const (
 	maxTokenBytes = 1024
 	// maxIDBytes 限制授权 ID 字段的字节长度。
 	maxIDBytes = 128
+	// minAliasBytes 限制短链别名的最小字节长度。
+	minAliasBytes = 3
+	// maxAliasBytes 限制短链别名的最大字节长度。
+	maxAliasBytes = 32
 )
 
 // Grant 描述一条限次令牌授权记录。
@@ -66,6 +70,8 @@ type Grant struct {
 	DeviceName string `json:"deviceName"`
 	// LastUsedAt 是最近一次成功访问的 Unix 秒时间戳，0 表示尚未成功访问。
 	LastUsedAt int64 `json:"lastUsedAt"`
+	// Alias 是可选的短链别名，仅用于 /share/s/{alias}/{token} 路径匹配。
+	Alias string `json:"alias,omitempty"`
 }
 
 // record 是磁盘与内存中保存的授权记录，仅保存令牌摘要而不保存明文。
@@ -79,6 +85,7 @@ type record struct {
 	ID         string `json:"id,omitempty"`
 	DeviceName string `json:"deviceName,omitempty"`
 	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
+	Alias      string `json:"alias,omitempty"`
 }
 
 // diskFile 是授权存储的磁盘文件结构。
@@ -89,10 +96,11 @@ type diskFile struct {
 
 // Store 是并发安全、持久化的限次令牌授权存储。
 type Store struct {
-	mu     sync.Mutex
-	dir    string
-	path   string
-	grants map[string]*record
+	mu      sync.Mutex
+	dir     string
+	path    string
+	grants  map[string]*record
+	aliases map[string]string
 }
 
 // Open 打开或创建 dir 下的授权存储，并加载已有记录。
@@ -104,9 +112,10 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("grants: 创建存储目录失败: %w", err)
 	}
 	s := &Store{
-		dir:    dir,
-		path:   filepath.Join(dir, storeFileName),
-		grants: make(map[string]*record),
+		dir:     dir,
+		path:    filepath.Join(dir, storeFileName),
+		grants:  make(map[string]*record),
+		aliases: make(map[string]string),
 	}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -132,6 +141,11 @@ func (s *Store) Issue(g Grant) (Grant, error) {
 	if err != nil {
 		return Grant{}, err
 	}
+	if g.Alias != "" {
+		if _, exists := s.aliases[g.Alias]; exists {
+			return Grant{}, errors.New("grants: 短链别名已存在")
+		}
+	}
 	rec := &record{
 		Kind:       g.Kind,
 		Name:       g.Name,
@@ -142,6 +156,7 @@ func (s *Store) Issue(g Grant) (Grant, error) {
 		ID:         id,
 		DeviceName: g.DeviceName,
 		LastUsedAt: g.LastUsedAt,
+		Alias:      g.Alias,
 	}
 	if err := s.insertLocked(rec); err != nil {
 		return Grant{}, err
@@ -178,6 +193,36 @@ func (s *Store) Consume(kind, name, token string) bool {
 	return true
 }
 
+// ConsumeAlias 在别名与令牌摘要同时匹配且授权可用时原子核销一次，返回原目标。
+func (s *Store) ConsumeAlias(alias, token string) (string, string, bool) {
+	if alias == "" || token == "" {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	digest := hashToken(token)
+	if bound, ok := s.aliases[alias]; !ok || bound != digest {
+		return "", "", false
+	}
+	rec := s.grants[digest]
+	if rec == nil || rec.Alias != alias {
+		return "", "", false
+	}
+	now := time.Now().Unix()
+	if !usable(rec, now) {
+		return "", "", false
+	}
+	oldUsed, oldLastUsed := rec.Used, rec.LastUsedAt
+	rec.Used++
+	rec.LastUsedAt = now
+	if err := s.persistLocked(); err != nil {
+		rec.Used = oldUsed
+		rec.LastUsedAt = oldLastUsed
+		return "", "", false
+	}
+	return rec.Kind, rec.Name, true
+}
+
 // Revoke 吊销指定令牌；令牌不存在时返回错误。
 func (s *Store) Revoke(token string) error {
 	if token == "" {
@@ -190,9 +235,9 @@ func (s *Store) Revoke(token string) error {
 	if !ok {
 		return errors.New("grants: 令牌不存在")
 	}
-	delete(s.grants, digest)
+	s.unlinkLocked(digest, rec)
 	if err := s.persistLocked(); err != nil {
-		s.grants[digest] = rec
+		s.relinkLocked(digest, rec)
 		return err
 	}
 	return nil
@@ -209,12 +254,28 @@ func (s *Store) RevokeByID(id string) error {
 	if rec == nil {
 		return errors.New("grants: 授权 ID 不存在")
 	}
-	delete(s.grants, digest)
+	s.unlinkLocked(digest, rec)
 	if err := s.persistLocked(); err != nil {
-		s.grants[digest] = rec
+		s.relinkLocked(digest, rec)
 		return err
 	}
 	return nil
+}
+
+// unlinkLocked 在持锁状态下移除记录及其别名索引。
+func (s *Store) unlinkLocked(digest string, rec *record) {
+	delete(s.grants, digest)
+	if rec.Alias != "" {
+		delete(s.aliases, rec.Alias)
+	}
+}
+
+// relinkLocked 在持锁状态下恢复记录及其别名索引，用于持久化失败回滚。
+func (s *Store) relinkLocked(digest string, rec *record) {
+	s.grants[digest] = rec
+	if rec.Alias != "" {
+		s.aliases[rec.Alias] = digest
+	}
 }
 
 // findByIDLocked 在持锁状态下按授权 ID 查找记录的摘要与指针。
@@ -242,6 +303,7 @@ func (s *Store) List() []Grant {
 			ID:         rec.ID,
 			DeviceName: rec.DeviceName,
 			LastUsedAt: rec.LastUsedAt,
+			Alias:      rec.Alias,
 		})
 	}
 	sortGrants(out)
@@ -259,7 +321,47 @@ func validateNewGrant(g Grant) error {
 	if err := validateFieldSizes(g.Kind, g.Name, g.DeviceName, g.Token, g.ID); err != nil {
 		return err
 	}
+	return validateAlias(g.Alias, g.Token)
+}
+
+// validateAlias 校验可选短链别名格式，并禁止别名与自定令牌组合。
+func validateAlias(alias, token string) error {
+	if alias == "" {
+		return nil
+	}
+	if token != "" {
+		return errors.New("grants: 短链别名必须使用随机令牌")
+	}
+	if !validAlias(alias) {
+		return errors.New("grants: 短链别名格式无效")
+	}
 	return nil
+}
+
+// validAlias 判断别名是否为 3-32 位小写字母数字连字符且首尾为字母数字。
+func validAlias(alias string) bool {
+	if len(alias) < minAliasBytes || len(alias) > maxAliasBytes {
+		return false
+	}
+	if !aliasEdge(alias[0]) || !aliasEdge(alias[len(alias)-1]) {
+		return false
+	}
+	for i := 1; i < len(alias)-1; i++ {
+		if !aliasChar(alias[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// aliasEdge 判断字节是否为别名允许的字母或数字边界字符。
+func aliasEdge(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
+
+// aliasChar 判断字节是否为别名允许的字母、数字或连字符。
+func aliasChar(c byte) bool {
+	return aliasEdge(c) || c == '-'
 }
 
 // validateFieldSizes 校验授权文本字段的字节长度上限。
@@ -342,9 +444,14 @@ func (s *Store) insertLocked(rec *record) error {
 	if len(s.grants) >= maxRecords {
 		return errors.New("grants: 授权记录数量超过上限")
 	}
-	s.grants[rec.Digest] = rec
+	if rec.Alias != "" {
+		if _, exists := s.aliases[rec.Alias]; exists {
+			return errors.New("grants: 短链别名已存在")
+		}
+	}
+	s.relinkLocked(rec.Digest, rec)
 	if err := s.persistLocked(); err != nil {
-		delete(s.grants, rec.Digest)
+		s.unlinkLocked(rec.Digest, rec)
 		return err
 	}
 	return nil
@@ -440,8 +547,23 @@ func (s *Store) loadRecords(records []*record) error {
 		if err := addRecordID(ids, rec); err != nil {
 			return err
 		}
+		if err := s.addRecordAlias(rec); err != nil {
+			return err
+		}
 		s.grants[rec.Digest] = rec
 	}
+	return nil
+}
+
+// addRecordAlias 校验并登记记录别名，确保同一存储内别名唯一。
+func (s *Store) addRecordAlias(rec *record) error {
+	if rec.Alias == "" {
+		return nil
+	}
+	if _, dup := s.aliases[rec.Alias]; dup {
+		return errors.New("grants: 存储中存在重复短链别名")
+	}
+	s.aliases[rec.Alias] = rec.Digest
 	return nil
 }
 
@@ -488,7 +610,18 @@ func validateRecord(rec *record) error {
 	if rec.Count > 0 && rec.Used > rec.Count {
 		return errors.New("grants: 存储记录已用次数超过总次数")
 	}
-	return validateFieldSizes(rec.Kind, rec.Name, rec.DeviceName, "", rec.ID)
+	if err := validateFieldSizes(rec.Kind, rec.Name, rec.DeviceName, "", rec.ID); err != nil {
+		return err
+	}
+	return validateStoredAlias(rec.Alias)
+}
+
+// validateStoredAlias 校验持久化记录中的可选别名格式。
+func validateStoredAlias(alias string) error {
+	if alias != "" && !validAlias(alias) {
+		return errors.New("grants: 存储记录短链别名格式无效")
+	}
+	return nil
 }
 
 // persistLocked 在持锁状态下将当前记录同步原子写入磁盘。

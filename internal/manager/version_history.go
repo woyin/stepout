@@ -195,6 +195,9 @@ func (s *Store) removeStagedVersionsLocked(staged []stagedVersion) {
 
 // putWithHistory 原子写入资源并在配置变化时追加版本历史，失败时清理暂存版本。
 func (s *Store) putWithHistory(r Record, forceHistory bool) error {
+	if err := s.validateTemplateRefLocked(r.Kind, r.Spec); err != nil {
+		return err
+	}
 	data, err := encodeRecord(r)
 	if err != nil {
 		return err
@@ -663,6 +666,7 @@ func (s *Store) RestoreVersion(kind, id, version, expected string) (Record, erro
 	if err != nil {
 		return Record{}, err
 	}
+	next.TemplateDigest = s.templateTokenForRecordLocked(next)
 	if err = s.putWithHistory(next, true); err != nil {
 		return Record{}, err
 	}

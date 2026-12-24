@@ -238,6 +238,15 @@ code {
   min-width: 0;
 }
 
+.secret-row .btn {
+  flex-shrink: 0;
+}
+
+.input[readonly] {
+  background: var(--surface-soft);
+  color: var(--muted);
+}
+
 .auth-points {
   display: grid;
   gap: 8px;
@@ -1498,5 +1507,372 @@ code {
   .health-day-row {
     font-size: 11px;
     padding: 5px 6px;
+  }
+}
+
+/* 订阅节点弹窗与系统分组折叠 */
+.system-group {
+  padding: 0;
+}
+
+.system-group-body {
+  display: grid;
+  gap: 16px;
+  padding: 16px 18px 18px;
+  min-width: 0;
+}
+
+.system-group-body .panel {
+  margin-bottom: 0;
+  box-shadow: none;
+}
+
+.nodes-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.nodes-summary .metric-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.nodes-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+
+.nodes-filter-field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.nodes-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nodes-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.nodes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.nodes-table th,
+.nodes-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.nodes-table th {
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nodes-table tr:last-child td {
+  border-bottom: none;
+}
+
+.nodes-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.nodes-pagination #nodesPageInfo {
+  flex: 1 1 auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.flow-panel {
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.flow-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.flow-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-size: 13px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.flow-step input {
+  flex: none;
+}
+
+.flow-step-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.flow-step-desc {
+  flex: 1 1 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.step-disabled {
+  opacity: 0.6;
+}
+
+.input[disabled] {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.notice-inline {
+  color: var(--danger, #b42318);
+}
+
+.nodes-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.nodes-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.nodes-step.active {
+  border-color: var(--accent, #2563eb);
+  background: var(--surface);
+}
+
+.nodes-step-id {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.nodes-step-state {
+  color: var(--muted);
+}
+
+.nodes-step-count {
+  flex: 1 1 100%;
+  color: var(--text-soft);
+}
+
+.node-exclude-btn {
+  padding: 4px 8px;
+  font-size: 12px;
+  white-space: normal;
+}
+
+@media (max-width: 860px) {
+  .kind-nav {
+    display: flex;
+    gap: 8px;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+
+  .kind-tab {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .nodes-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nodes-filter-field:first-child,
+  .nodes-filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .nodes-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nodes-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .nodes-table-wrap {
+    overflow: visible;
+    border: none;
+  }
+
+  .nodes-table,
+  .nodes-table thead,
+  .nodes-table tbody,
+  .nodes-table tr,
+  .nodes-table th,
+  .nodes-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .nodes-table thead {
+    display: none;
+  }
+
+  .nodes-table tr {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+  }
+
+  .nodes-table td {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    border: none;
+  }
+
+  .nodes-table td::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--muted);
+    font-weight: 600;
+  }
+}
+
+/* 第 17 批：恢复预检、设备短链与操作审计 */
+.restore-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.restore-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.restore-count-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.restore-count strong {
+  font-family: var(--font-mono);
+  font-size: 18px;
+}
+
+.audit-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.audit-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.audit-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.audit-action {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.audit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.audit-status {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.audit-status.ok {
+  color: var(--success);
+}
+
+.audit-status.fail {
+  color: var(--danger);
+}
+
+@media (max-width: 560px) {
+  .restore-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
