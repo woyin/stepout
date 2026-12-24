@@ -1,0 +1,98 @@
+package manager
+
+import (
+	"github.com/script-hub-org/script-hub/internal/grants"
+	"github.com/script-hub-org/script-hub/internal/groups"
+	"net/http"
+	"path/filepath"
+	"strings"
+)
+
+// initStepout 绑定共享冷转换额度并打开组合订阅与令牌授权目录。
+func (h *Handler) initStepout(gate chan struct{}, dir string) error {
+	if gate != nil {
+		h.slots = gate
+	}
+	var err error
+	h.groups, err = groups.Open(filepath.Join(dir, "collections"))
+	if err != nil {
+		return err
+	}
+	h.grants, err = grants.Open(filepath.Join(dir, "permissions"))
+	return err
+}
+
+// dispatchShare 优先处理命名分享令牌，未命中时交由原有 ID 分享处理。
+func (h *Handler) dispatchShare(w http.ResponseWriter, r *http.Request, parts []string) {
+	if !h.namedShare(w, r, parts) {
+		h.share(w, r, parts)
+	}
+}
+
+// dispatchCompatEntry 分发兼容命名空间下的扩展接口与订阅下载入口。
+func (h *Handler) dispatchCompatEntry(w http.ResponseWriter, r *http.Request, parts []string) bool {
+	if h.extraRoute(w, r, parts) {
+		return true
+	}
+	if parts[0] == "download" {
+		h.subStoreDownload(w, r, parts)
+		return true
+	}
+	return false
+}
+
+// validateSpecExtensions 校验脚本与配置模板的大小限制及资源类型边界。
+func validateSpecExtensions(kind string, s Spec) error {
+	if len(s.Script) > 128<<10 || len(s.Template) > 1<<20 {
+		return ErrLimit
+	}
+	if kind == "files" && (s.Script != "" || s.Template != "") {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// Studio 由已验证管理令牌的路由调用，保留原管理接口的同源检查和版本控制。
+func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
+	if !h.validOrigin(w, r) {
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/v1/gist/") {
+		h.gistRequest(w, r)
+		return
+	}
+	c := r.Clone(r.Context())
+	c.URL.Path = "/manage/" + h.cfg.BackendKey + "/api/" + strings.TrimPrefix(r.URL.Path, "/api/v1/")
+	c.URL.RawPath = ""
+	h.ServeHTTP(w, c)
+}
+
+// extraRoute 在旧接口通过鉴权后分派扩展操作，未识别的请求交由原处理器。
+func (h *Handler) extraRoute(w http.ResponseWriter, r *http.Request, p []string) bool {
+	if len(p) < 2 {
+		return false
+	}
+	if p[0] == "download" && p[1] == "collection" && len(p) >= 3 {
+		h.collectionDownload(w, r, p[2:])
+		return true
+	}
+	return p[0] == "api" && h.extraAPIRoute(w, r, p[1:])
+}
+
+// extraAPIRoute 分发兼容接口新增的组合、令牌和流量查询路由。
+func (h *Handler) extraAPIRoute(w http.ResponseWriter, r *http.Request, p []string) bool {
+	switch p[0] {
+	case "collections", "collection":
+		h.collectionAPI(w, r, p)
+	case "token", "tokens":
+		h.tokenAPI(w, r, p)
+	case "sub":
+		if len(p) != 3 || p[1] != "flow" {
+			return false
+		}
+		h.flowRequest(w, r, p[2])
+	default:
+		return false
+	}
+	return true
+}

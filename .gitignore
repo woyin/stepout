@@ -1,0 +1,15 @@
+.pi/
+.pi-batch/
+.env
+.env.*
+data/
+*.cover
+*.test
+coverage.out
+stepout
+/bin/
+/dist/
+*.exe
+*.out
+*.log
+.DS_Store

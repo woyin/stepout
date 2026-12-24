@@ -1,0 +1,2154 @@
+{
+  "version": 1,
+  "packages": [
+    ".",
+    "internal/cache",
+    "internal/config",
+    "internal/frontend",
+    "internal/httpclient",
+    "internal/manager",
+    "internal/metrics",
+    "internal/rewrite",
+    "internal/rule",
+    "internal/server",
+    "internal/ssrf",
+    "internal/subscription",
+    "internal/types",
+    "internal/util"
+  ],
+  "functions": {
+    ".||main": {
+      "complexity": 5,
+      "documented": false
+    },
+    ".||main$lit1": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/cache|Cache|Cleanup": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/cache|Cache|CreatedAt": {
+      "complexity": 4,
+      "documented": true
+    },
+    "internal/cache|Cache|Get": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|Cache|GetRetained": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|Cache|Set": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/cache|Cache|SetLifetime": {
+      "complexity": 17,
+      "documented": false
+    },
+    "internal/cache|Cache|Workspace": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/cache|Cache|evict": {
+      "complexity": 11,
+      "documented": true
+    },
+    "internal/cache|Cache|evict$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/cache|Cache|get": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/cache|Cache|get$lit1": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/cache|Cache|path": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|Cache|remove": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/cache|TempFile|Close": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|TempFile|Read": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|TempFile|ReadFrom": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/cache|TempFile|Reset": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/cache|TempFile|Seek": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|TempFile|Size": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|TempFile|Stat": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|TempFile|Write": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/cache|Workspace|Close": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/cache|Workspace|Close$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/cache|Workspace|Create": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/cache||New": {
+      "complexity": 21,
+      "documented": false
+    },
+    "internal/cache||readMetadata": {
+      "complexity": 11,
+      "documented": false
+    },
+    "internal/cache||retainUntil": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/config|Config|ConversionConcurrency": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/config||LoadConfig": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/config||LoadRefreshJobs": {
+      "complexity": 35,
+      "documented": false
+    },
+    "internal/config||LoadRefreshJobs$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/config||SetVersion": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/config||getEnv": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/config||getEnvBool": {
+      "complexity": 4,
+      "documented": true
+    },
+    "internal/config||getEnvInt": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/frontend||GenerateHTML": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/httpclient|Client|Get": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/httpclient|Client|GetTo": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/httpclient|Client|GetToWithMetadata": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/httpclient|Client|GetWithHeaders": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/httpclient|Client|applyHeaders": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/httpclient|Client|bodyReader": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/httpclient|Client|bodyReader$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/httpclient|Client|doRequest": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/httpclient|Client|doRequestBytes": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/httpclient|Client|readLimited": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/httpclient||NewClient": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/httpclient||ParseCustomHeaders": {
+      "complexity": 7,
+      "documented": true
+    },
+    "internal/manager|Handler|RenderMetrics": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Handler|ServeHTTP": {
+      "complexity": 53,
+      "documented": false
+    },
+    "internal/manager|Handler|ServeHTTP$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|ServeHTTP$lit1$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|Start": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Handler|Start$lit1": {
+      "complexity": 9,
+      "documented": true
+    },
+    "internal/manager|Handler|Start$lit1$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|Stop": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|acquire": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/manager|Handler|acquire$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|acquire$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|acquire$lit3": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|acquire$lit4": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|adminExtra": {
+      "complexity": 30,
+      "documented": false
+    },
+    "internal/manager|Handler|allRows": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|authorizeMeta": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|compat": {
+      "complexity": 51,
+      "documented": false
+    },
+    "internal/manager|Handler|compat$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|compatAlias": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager|Handler|current": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|decode": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|error": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|export": {
+      "complexity": 18,
+      "documented": false
+    },
+    "internal/manager|Handler|export$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|exportError": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|exportFailure": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/manager|Handler|fetch": {
+      "complexity": 39,
+      "documented": false
+    },
+    "internal/manager|Handler|fetch$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|fetch$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|fetchRaw": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager|Handler|handleExport": {
+      "complexity": 15,
+      "documented": false
+    },
+    "internal/manager|Handler|handleExport$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|json": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|jsonRequest": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Handler|method": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|note": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Handler|note$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|note$lit1$lit1": {
+      "complexity": 7,
+      "documented": true
+    },
+    "internal/manager|Handler|prepare": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|Handler|prepare$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|prepare$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|prepare$lit3": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|produce": {
+      "complexity": 20,
+      "documented": false
+    },
+    "internal/manager|Handler|produce$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|readNodes": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/manager|Handler|readNodes$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|readPermit": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|readPermit$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|readPermit$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|readPermit$lit3": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|recordSourceResult": {
+      "complexity": 12,
+      "documented": false
+    },
+    "internal/manager|Handler|refreshResource": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/manager|Handler|refreshResource$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|result": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Handler|runScheduled": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager|Handler|runScheduled$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Handler|runScheduled$lit2": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|runScheduled$lit2$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|share": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Handler|signal": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Handler|statuses": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Handler|step": {
+      "complexity": 25,
+      "documented": false
+    },
+    "internal/manager|Handler|step$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Handler|storeError": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreDecode": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreDownload": {
+      "complexity": 16,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreError": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreExport": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreFailure": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreMethod": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Handler|subStoreSuccess": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Handler|validOrigin": {
+      "complexity": 11,
+      "documented": false
+    },
+    "internal/manager|Handler|writeExport": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|Record|Summary": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|BackupStatus": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/manager|Store|Backups": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|Delete": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Store|Get": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Store|List": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Store|List$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Store|Meta": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Store|Restore": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/manager|Store|Restore$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Store|Save": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|SaveVersion": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/manager|Store|Share": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager|Store|Snapshot": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|SnapshotIfChanged": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/manager|Store|backupDir": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|backups": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|Store|backups$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Store|checkpoint": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Store|checkpointPath": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|commitGenerationLocked": {
+      "complexity": 17,
+      "documented": false
+    },
+    "internal/manager|Store|deleteLocked": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Store|fingerprintLocked": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|Store|get": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/manager|Store|nextBackupCheck": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Store|notify": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Store|openBackup": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Store|openBackup$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager|Store|openBackup$lit2": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Store|path": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|put": {
+      "complexity": 15,
+      "documented": false
+    },
+    "internal/manager|Store|saveCheckpoint": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|Store|snapshotAtLocked": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/manager|Store|snapshotLocked": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreDelete": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreGet": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreLookupLocked": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreRecords": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreRecords$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Store|subStoreReplace": {
+      "complexity": 25,
+      "documented": false
+    },
+    "internal/manager|Store|subStoreReplace$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager|Store|subStoreSave": {
+      "complexity": 23,
+      "documented": false
+    },
+    "internal/manager|budgetReader|Read": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|budgetWriter|Write": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|managerStats|observe": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|managerStats|snapshot": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|resourceMeta|record": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|runtimeState|get": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager|runtimeState|prune": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/manager|runtimeState|update": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager|snapshotWriter|Write": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager|subStoreExportWriter|Unwrap": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager|subStoreExportWriter|Write": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager|subStoreExportWriter|WriteHeader": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||CheckShare": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager||New": {
+      "complexity": 22,
+      "documented": false
+    },
+    "internal/manager||NewStore": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/manager||ValidateSpec": {
+      "complexity": 52,
+      "documented": false
+    },
+    "internal/manager||ValidateSpec$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/manager||atomicJSON": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/manager||canonicalPath": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/manager||closeBody": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||copyBody": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||digest": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||documentFor": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/manager||escapedSubStoreParts": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager||exportTarget": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager||interval": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||jitter": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||meaningfulSubStore": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager||metadataFor": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||newRuntimeState": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/manager||outputKey": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||publicRecord": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||randomToken": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||recordFromDocument": {
+      "complexity": 41,
+      "documented": false
+    },
+    "internal/manager||recordFromDocument$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/manager||refreshTargets": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/manager||revision": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||setSubStore": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/manager||sourceKey": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/manager||subStoreString": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/manager||validBackup": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/metrics|Metrics|IncCacheHit": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics|Metrics|IncCacheMiss": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics|Metrics|IncConversion": {
+      "complexity": 6,
+      "documented": true
+    },
+    "internal/metrics|Metrics|IncConversionError": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics|Metrics|IncFetchError": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics|Metrics|IncRequest": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics|Metrics|Render": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/metrics||New": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/metrics||splitKey": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/rewrite|ParseOutput|GetResponse": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite|Parser|Parse": {
+      "complexity": 21,
+      "documented": false
+    },
+    "internal/rewrite|Parser|Parse$lit1": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/rewrite|Parser|SetMetrics": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rewrite|Parser|classifyStashScript": {
+      "complexity": 20,
+      "documented": false
+    },
+    "internal/rewrite|Parser|classifySurgeRewrite": {
+      "complexity": 37,
+      "documented": false
+    },
+    "internal/rewrite|Parser|classifySurgeScript": {
+      "complexity": 26,
+      "documented": false
+    },
+    "internal/rewrite|Parser|classifySurgeScript$lit1": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/rewrite|Parser|convertLoonRewrite": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertLoonScript": {
+      "complexity": 17,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertModules": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertQXRewrite": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertQXScript": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertToGenericFormat": {
+      "complexity": 15,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertToLoonFormat": {
+      "complexity": 38,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertToQXFormat": {
+      "complexity": 23,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertToStashFormat": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite|Parser|convertToSurgeFormat": {
+      "complexity": 9,
+      "documented": false
+    },
+    "internal/rewrite|Parser|formatStashOutput": {
+      "complexity": 46,
+      "documented": false
+    },
+    "internal/rewrite|Parser|formatSurgeOutput": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/rewrite|Parser|incFetchError": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rewrite|Parser|parseAutoDetect": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/rewrite|Parser|parseLoonPlugin": {
+      "complexity": 33,
+      "documented": false
+    },
+    "internal/rewrite|Parser|parseQXRewrite": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/rewrite|Parser|parseSurgeModule": {
+      "complexity": 50,
+      "documented": false
+    },
+    "internal/rewrite|parser|collectValue": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite|parser|consume": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite|parser|expect": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite|parser|parseExpression": {
+      "complexity": 32,
+      "documented": false
+    },
+    "internal/rewrite|parser|parseExpressionList": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite|parser|peek": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||ApplyArgModification": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||ApplyCronModification": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite||ApplyDelCommented": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||ApplyEngineModification": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||ApplyIconReplacement": {
+      "complexity": 7,
+      "documented": true
+    },
+    "internal/rewrite||ApplyMITMAdditions": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||ApplyMITMDeletions": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||ApplyMITNRegexDeletions": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||ApplyMetadataOverrides": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/rewrite||ApplyPolicyToRules": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/rewrite||ApplyScriptNameModification": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||ApplySniPm": {
+      "complexity": 29,
+      "documented": false
+    },
+    "internal/rewrite||ApplySynMitm": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||ApplyTimeoutModification": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite||CategoryForOutput": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||ModifyRule": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||NewParser": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rewrite||ParseInputBox": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||TakeLeadingTemplate": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||applyArgumentsTemplate": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||applyPinPout": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/rewrite||argsValue": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||checkBalancedParens": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||cleanRegexEscapes": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite||containsKeyword": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||convertSurgeHeaderRewriteToLoon": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||convertSurgeHeaderRewriteToQX": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||convertSurgeHeaderRewriteToStash": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||dedupRewrites": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||dedupScripts": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||extractBlockComment": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||extractHostnames": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite||filterCommented": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||flattenChildren": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||formatSurgePanel": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||generateRule": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite||getJsField": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||isMatchingParam": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite||isMetaExtraLine": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||isQXCronLine": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||isQXRewriteKeyword": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||isQuoted": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||isRoutingPolicy": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||isTypeSupported": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||jsonString": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite||loadKeLeeIcons": {
+      "complexity": 6,
+      "documented": true
+    },
+    "internal/rewrite||lookupIconURL": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rewrite||loonBodyRewrite": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||loonMockContentType": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/rewrite||mergeRoutingPolicy": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rewrite||mockField": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||needsParens": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||parseArgumentsLine": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||parseBodyRewriteSection": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||parseColonArguments": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||parseCommaArgument": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/rewrite||parseHostLine": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||parseHostnamesFromValue": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||parseJsonPath": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||parseLoonHeaderActionLine": {
+      "complexity": 14,
+      "documented": false
+    },
+    "internal/rewrite||parseLoonRewriteLine": {
+      "complexity": 31,
+      "documented": false
+    },
+    "internal/rewrite||parseLoonScriptLine": {
+      "complexity": 18,
+      "documented": false
+    },
+    "internal/rewrite||parseLoonScriptLineDirect": {
+      "complexity": 21,
+      "documented": false
+    },
+    "internal/rewrite||parseMITMSection": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||parseMockLine": {
+      "complexity": 16,
+      "documented": false
+    },
+    "internal/rewrite||parsePanelLine": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||parseQXCronLine": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||parseQXHeaderBodyLine": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||parseQXLine": {
+      "complexity": 41,
+      "documented": false
+    },
+    "internal/rewrite||parseRule": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||parseSurgeRewriteLine": {
+      "complexity": 12,
+      "documented": false
+    },
+    "internal/rewrite||parseSurgeScriptLine": {
+      "complexity": 34,
+      "documented": false
+    },
+    "internal/rewrite||parseSurgeSections": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||qxBodyRewrite": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||qxJsonActionToBodyRewrite": {
+      "complexity": 11,
+      "documented": false
+    },
+    "internal/rewrite||qxRewriteToScript": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||qxScriptType": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||randomIconURL": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/rewrite||sanitizeName": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rewrite||scriptNameFromPath": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||setFlag": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rewrite||stripMatchingOuterQuotes": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rewrite||tokenize": {
+      "complexity": 17,
+      "documented": false
+    },
+    "internal/rewrite||traverseLogical": {
+      "complexity": 19,
+      "documented": false
+    },
+    "internal/rewrite||traverseTree": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rewrite||traverseValue": {
+      "complexity": 11,
+      "documented": false
+    },
+    "internal/rewrite||uniqueStrings": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rewrite||unquoteField": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rule|ParseOutput|GetResponse": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rule|Parser|Parse": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/rule|Parser|Parse$lit1": {
+      "complexity": 6,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream": {
+      "complexity": 53,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit2": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit3": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit4": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit5": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit6": {
+      "complexity": 30,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit7": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|ParseStream$lit8": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|SetMetrics": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rule|Parser|formatDomainSet": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/rule|Parser|formatDomainSet2": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/rule|Parser|formatOutput": {
+      "complexity": 22,
+      "documented": false
+    },
+    "internal/rule|Parser|incFetchError": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/rule|Parser|newLineParser": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rule|Parser|parseRuleLine": {
+      "complexity": 25,
+      "documented": false
+    },
+    "internal/rule|Parser|parseRules": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/rule|lineParser|parse": {
+      "complexity": 14,
+      "documented": false
+    },
+    "internal/rule||NewParser": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/rule||decodeURL": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rule||formatLoonRule": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rule||formatStashRule": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/rule||formatSurgeRule": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/rule||hoStToHost": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/rule||isUnsupportedForTarget": {
+      "complexity": 14,
+      "documented": false
+    },
+    "internal/rule||normalizeRuleType": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|Server|Shutdown": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server|Server|Shutdown$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|Start": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/server|Server|allowPublicRefresh": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/server|Server|cacheKey": {
+      "complexity": 9,
+      "documented": true
+    },
+    "internal/server|Server|convertAPIHandler": {
+      "complexity": 13,
+      "documented": true
+    },
+    "internal/server|Server|convertAPIHelpHandler": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|convertWithCache": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|convertWithCacheContext": {
+      "complexity": 16,
+      "documented": false
+    },
+    "internal/server|Server|convertWithCacheContext$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server|Server|convertWithCacheContext$lit2": {
+      "complexity": 12,
+      "documented": true
+    },
+    "internal/server|Server|dispatchHandler": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server|Server|fileHandler": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/server|Server|formatsHandler": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|metricsHandler": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server|Server|parseRules": {
+      "complexity": 6,
+      "documented": true
+    },
+    "internal/server|Server|parseRules$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|refreshKey": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/server|Server|rewriteParserHandler": {
+      "complexity": 4,
+      "documented": true
+    },
+    "internal/server|Server|rewriteParserHandler$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|ruleParserHandler": {
+      "complexity": 7,
+      "documented": true
+    },
+    "internal/server|Server|ruleParserHandler$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|runConvert": {
+      "complexity": 7,
+      "documented": true
+    },
+    "internal/server|Server|runConvert$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|runConvert$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|scriptHubHandler": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|Server|setupRoutes": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server|cachedResp|GetResponse": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|conversionResult|Release": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|conversionResult|Retain": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|refreshLimiter|allow": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|initialize": {
+      "complexity": 17,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|persist": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|persist$lit1": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server|refreshScheduler|retryDelay": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|start": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|start$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|refreshScheduler|start$lit1$lit1": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server|refreshScheduler|step": {
+      "complexity": 13,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|stop": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server|refreshScheduler|stop$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|singleflight|do": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server|singleflight|doContext": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/server||New": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server||New$lit1": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server||New$lit2": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/server||baseURLFromRequest": {
+      "complexity": 4,
+      "documented": true
+    },
+    "internal/server||buildScriptHubURL": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server||decodeReqArr": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server||extractReqFromURL": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/server||extractURLArg": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server||inferTargetFromUA": {
+      "complexity": 8,
+      "documented": true
+    },
+    "internal/server||newRefreshLimiter": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/server||newRefreshScheduler": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/server||newRefreshScheduler$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server||newRefreshScheduler$lit2": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server||newRefreshScheduler$lit3": {
+      "complexity": 9,
+      "documented": true
+    },
+    "internal/server||newSingleflight": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/server||replaceStream": {
+      "complexity": 5,
+      "documented": true
+    },
+    "internal/server||replaceStream$lit1": {
+      "complexity": 12,
+      "documented": true
+    },
+    "internal/server||requestHash": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/server||sendResponse": {
+      "complexity": 6,
+      "documented": false
+    },
+    "internal/server||shorterDuration": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/server||statusForError": {
+      "complexity": 4,
+      "documented": true
+    },
+    "internal/server||withCacheStatus": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server||writeAPIError": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/server||writeAll": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/server||writeBody": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/server||writeResponse": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/ssrf||DialContext": {
+      "complexity": 6,
+      "documented": true
+    },
+    "internal/ssrf||IsBlockedAddr": {
+      "complexity": 8,
+      "documented": true
+    },
+    "internal/ssrf||NewTransport": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/ssrf||lookupIPs": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/subscription|Options|Validate": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/subscription||Capabilities": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/subscription||Export": {
+      "complexity": 19,
+      "documented": false
+    },
+    "internal/subscription||Parse": {
+      "complexity": 27,
+      "documented": false
+    },
+    "internal/subscription||Process": {
+      "complexity": 19,
+      "documented": false
+    },
+    "internal/subscription||Process$lit1": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/subscription||alpn": {
+      "complexity": 8,
+      "documented": false
+    },
+    "internal/subscription||decode64": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/subscription||fieldsFor": {
+      "complexity": 10,
+      "documented": false
+    },
+    "internal/subscription||flag": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/subscription||hostOnly": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/subscription||integer": {
+      "complexity": 7,
+      "documented": false
+    },
+    "internal/subscription||number": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/subscription||object": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/subscription||only": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/subscription||parseURI": {
+      "complexity": 78,
+      "documented": false
+    },
+    "internal/subscription||parseVMess": {
+      "complexity": 30,
+      "documented": false
+    },
+    "internal/subscription||quoted": {
+      "complexity": 4,
+      "documented": false
+    },
+    "internal/subscription||reality": {
+      "complexity": 12,
+      "documented": false
+    },
+    "internal/subscription||secure": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/subscription||servername": {
+      "complexity": 5,
+      "documented": false
+    },
+    "internal/subscription||text": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/subscription||toEgern": {
+      "complexity": 64,
+      "documented": false
+    },
+    "internal/subscription||toLoon": {
+      "complexity": 67,
+      "documented": false
+    },
+    "internal/subscription||toLoon$lit1": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/subscription||toLoon$lit2": {
+      "complexity": 2,
+      "documented": true
+    },
+    "internal/subscription||toURI": {
+      "complexity": 71,
+      "documented": false
+    },
+    "internal/subscription||transport": {
+      "complexity": 2,
+      "documented": false
+    },
+    "internal/subscription||validate": {
+      "complexity": 27,
+      "documented": false
+    },
+    "internal/subscription||validateTransport": {
+      "complexity": 46,
+      "documented": false
+    },
+    "internal/subscription||ws": {
+      "complexity": 12,
+      "documented": false
+    },
+    "internal/types|FileBody|Close": {
+      "complexity": 3,
+      "documented": false
+    },
+    "internal/types|FileBody|Reader": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/types|FileBody|Retain": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/types|FileBody|Size": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/types|ResponseData|GetResponse": {
+      "complexity": 1,
+      "documented": true
+    },
+    "internal/types||NewFileBody": {
+      "complexity": 1,
+      "documented": false
+    },
+    "internal/util||GetArgArr": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/util||IsTrue": {
+      "complexity": 3,
+      "documented": true
+    },
+    "internal/util||ParseQueryString": {
+      "complexity": 6,
+      "documented": true
+    }
+  },
+  "exported_items": {
+    "const|internal/cache|DefaultMaxBytes": false,
+    "const|internal/config|PlatformEgern": false,
+    "const|internal/config|PlatformLanceX": false,
+    "const|internal/config|PlatformLoon": false,
+    "const|internal/config|PlatformQX": false,
+    "const|internal/config|PlatformShadowrocket": false,
+    "const|internal/config|PlatformStash": false,
+    "const|internal/config|PlatformSurge": false,
+    "const|internal/config|SourceTypeAllModule": true,
+    "const|internal/config|SourceTypeLoonPlugin": true,
+    "const|internal/config|SourceTypeQXRewrite": true,
+    "const|internal/config|SourceTypeRuleSet": true,
+    "const|internal/config|SourceTypeSurgeModule": true,
+    "const|internal/config|TargetEgernModule": true,
+    "const|internal/config|TargetEgernRuleSet": true,
+    "const|internal/config|TargetLanceXModule": true,
+    "const|internal/config|TargetLanceXRuleSet": true,
+    "const|internal/config|TargetLoonPlugin": true,
+    "const|internal/config|TargetLoonRuleSet": true,
+    "const|internal/config|TargetQXRewrite": true,
+    "const|internal/config|TargetShadowrocketModule": true,
+    "const|internal/config|TargetShadowrocketRuleSet": true,
+    "const|internal/config|TargetStashDomainSet": true,
+    "const|internal/config|TargetStashDomainSet2": true,
+    "const|internal/config|TargetStashRuleSet": true,
+    "const|internal/config|TargetStashStoverride": true,
+    "const|internal/config|TargetSurgeDomainSet": true,
+    "const|internal/config|TargetSurgeDomainSet2": true,
+    "const|internal/config|TargetSurgeModule": true,
+    "const|internal/config|TargetSurgeRuleSet": true,
+    "const|internal/manager|MaxDocumentBytes": false,
+    "const|internal/manager|MaxResources": false,
+    "const|internal/rewrite|RewriteTypeBodyRewrite": false,
+    "const|internal/rewrite|RewriteTypeEchoResponse": false,
+    "const|internal/rewrite|RewriteTypeHeaderAdd": false,
+    "const|internal/rewrite|RewriteTypeHeaderDel": false,
+    "const|internal/rewrite|RewriteTypeHeaderReplace": false,
+    "const|internal/rewrite|RewriteTypeHeaderReplaceRegex": false,
+    "const|internal/rewrite|RewriteTypeHeaderRewrite": false,
+    "const|internal/rewrite|RewriteTypeMapLocal": false,
+    "const|internal/rewrite|RewriteTypeMock": false,
+    "const|internal/rewrite|RewriteTypeMockRequestBody": false,
+    "const|internal/rewrite|RewriteTypeReject": false,
+    "const|internal/rewrite|RewriteTypeReject200": false,
+    "const|internal/rewrite|RewriteTypeRejectArray": false,
+    "const|internal/rewrite|RewriteTypeRejectDict": false,
+    "const|internal/rewrite|RewriteTypeRejectDrop": false,
+    "const|internal/rewrite|RewriteTypeRejectImg": false,
+    "const|internal/rewrite|RewriteTypeRejectTinyGif": false,
+    "const|internal/rewrite|RewriteTypeRejectVideo": false,
+    "const|internal/rewrite|RewriteTypeRequestBody": false,
+    "const|internal/rewrite|RewriteTypeRequestHeader": false,
+    "const|internal/rewrite|RewriteTypeResponseBody": false,
+    "const|internal/rewrite|RewriteTypeResponseHeader": false,
+    "const|internal/rewrite|RewriteTypeScript": false,
+    "const|internal/rewrite|RewriteTypeURLRewrite": false,
+    "const|internal/subscription|MaxInputBytes": false,
+    "const|internal/subscription|MaxNodes": false,
+    "func|internal/cache|New": false,
+    "func|internal/config|LoadConfig": true,
+    "func|internal/config|LoadRefreshJobs": false,
+    "func|internal/config|SetVersion": true,
+    "func|internal/frontend|GenerateHTML": false,
+    "func|internal/httpclient|NewClient": true,
+    "func|internal/httpclient|ParseCustomHeaders": true,
+    "func|internal/manager|CheckShare": false,
+    "func|internal/manager|New": false,
+    "func|internal/manager|NewStore": false,
+    "func|internal/manager|ValidateSpec": false,
+    "func|internal/metrics|New": true,
+    "func|internal/rewrite|ApplyArgModification": false,
+    "func|internal/rewrite|ApplyCronModification": false,
+    "func|internal/rewrite|ApplyDelCommented": false,
+    "func|internal/rewrite|ApplyEngineModification": false,
+    "func|internal/rewrite|ApplyIconReplacement": true,
+    "func|internal/rewrite|ApplyMITMAdditions": false,
+    "func|internal/rewrite|ApplyMITMDeletions": false,
+    "func|internal/rewrite|ApplyMITNRegexDeletions": false,
+    "func|internal/rewrite|ApplyMetadataOverrides": false,
+    "func|internal/rewrite|ApplyPolicyToRules": false,
+    "func|internal/rewrite|ApplyScriptNameModification": false,
+    "func|internal/rewrite|ApplySniPm": false,
+    "func|internal/rewrite|ApplySynMitm": false,
+    "func|internal/rewrite|ApplyTimeoutModification": false,
+    "func|internal/rewrite|CategoryForOutput": false,
+    "func|internal/rewrite|ModifyRule": false,
+    "func|internal/rewrite|NewParser": true,
+    "func|internal/rewrite|ParseInputBox": false,
+    "func|internal/rewrite|TakeLeadingTemplate": false,
+    "func|internal/rule|NewParser": true,
+    "func|internal/server|New": true,
+    "func|internal/ssrf|DialContext": true,
+    "func|internal/ssrf|IsBlockedAddr": true,
+    "func|internal/ssrf|NewTransport": true,
+    "func|internal/subscription|Capabilities": false,
+    "func|internal/subscription|Export": false,
+    "func|internal/subscription|Parse": false,
+    "func|internal/subscription|Process": false,
+    "func|internal/types|NewFileBody": false,
+    "func|internal/util|GetArgArr": true,
+    "func|internal/util|IsTrue": true,
+    "func|internal/util|ParseQueryString": true,
+    "method|internal/cache|Cache|Cleanup": false,
+    "method|internal/cache|Cache|CreatedAt": true,
+    "method|internal/cache|Cache|Get": false,
+    "method|internal/cache|Cache|GetRetained": false,
+    "method|internal/cache|Cache|Set": false,
+    "method|internal/cache|Cache|SetLifetime": false,
+    "method|internal/cache|Cache|Workspace": false,
+    "method|internal/cache|TempFile|Close": false,
+    "method|internal/cache|TempFile|Read": false,
+    "method|internal/cache|TempFile|ReadFrom": true,
+    "method|internal/cache|TempFile|Reset": false,
+    "method|internal/cache|TempFile|Seek": false,
+    "method|internal/cache|TempFile|Size": false,
+    "method|internal/cache|TempFile|Stat": false,
+    "method|internal/cache|TempFile|Write": false,
+    "method|internal/cache|Workspace|Close": false,
+    "method|internal/cache|Workspace|Create": false,
+    "method|internal/config|Config|ConversionConcurrency": false,
+    "method|internal/httpclient|Client|Get": true,
+    "method|internal/httpclient|Client|GetTo": true,
+    "method|internal/httpclient|Client|GetToWithMetadata": false,
+    "method|internal/httpclient|Client|GetWithHeaders": true,
+    "method|internal/manager|Handler|RenderMetrics": false,
+    "method|internal/manager|Handler|ServeHTTP": false,
+    "method|internal/manager|Handler|Start": false,
+    "method|internal/manager|Handler|Stop": false,
+    "method|internal/manager|Record|Summary": false,
+    "method|internal/manager|Store|BackupStatus": false,
+    "method|internal/manager|Store|Backups": false,
+    "method|internal/manager|Store|Delete": false,
+    "method|internal/manager|Store|Get": false,
+    "method|internal/manager|Store|List": false,
+    "method|internal/manager|Store|Meta": false,
+    "method|internal/manager|Store|Restore": false,
+    "method|internal/manager|Store|Save": false,
+    "method|internal/manager|Store|SaveVersion": false,
+    "method|internal/manager|Store|Share": false,
+    "method|internal/manager|Store|Snapshot": false,
+    "method|internal/manager|Store|SnapshotIfChanged": false,
+    "method|internal/manager|budgetReader|Read": false,
+    "method|internal/manager|budgetWriter|Write": false,
+    "method|internal/manager|snapshotWriter|Write": false,
+    "method|internal/manager|subStoreExportWriter|Unwrap": false,
+    "method|internal/manager|subStoreExportWriter|Write": false,
+    "method|internal/manager|subStoreExportWriter|WriteHeader": false,
+    "method|internal/metrics|Metrics|IncCacheHit": true,
+    "method|internal/metrics|Metrics|IncCacheMiss": true,
+    "method|internal/metrics|Metrics|IncConversion": true,
+    "method|internal/metrics|Metrics|IncConversionError": true,
+    "method|internal/metrics|Metrics|IncFetchError": true,
+    "method|internal/metrics|Metrics|IncRequest": true,
+    "method|internal/metrics|Metrics|Render": true,
+    "method|internal/rewrite|ParseOutput|GetResponse": false,
+    "method|internal/rewrite|Parser|Parse": false,
+    "method|internal/rewrite|Parser|SetMetrics": true,
+    "method|internal/rule|ParseOutput|GetResponse": false,
+    "method|internal/rule|Parser|Parse": false,
+    "method|internal/rule|Parser|ParseStream": true,
+    "method|internal/rule|Parser|SetMetrics": true,
+    "method|internal/server|Server|Shutdown": true,
+    "method|internal/server|Server|Start": true,
+    "method|internal/server|cachedResp|GetResponse": true,
+    "method|internal/server|conversionResult|Release": false,
+    "method|internal/server|conversionResult|Retain": false,
+    "method|internal/subscription|Options|Validate": false,
+    "method|internal/types|FileBody|Close": false,
+    "method|internal/types|FileBody|Reader": false,
+    "method|internal/types|FileBody|Retain": false,
+    "method|internal/types|FileBody|Size": false,
+    "method|internal/types|ResponseData|GetResponse": true,
+    "type|internal/cache|Cache": true,
+    "type|internal/cache|TempFile": false,
+    "type|internal/cache|Workspace": true,
+    "type|internal/config|Config": true,
+    "type|internal/config|Platform": true,
+    "type|internal/config|RefreshDocument": false,
+    "type|internal/config|RefreshJob": false,
+    "type|internal/config|RefreshRequest": false,
+    "type|internal/httpclient|Client": true,
+    "type|internal/manager|BackupInfo": false,
+    "type|internal/manager|BackupStatus": false,
+    "type|internal/manager|ConditionalFetchFunc": false,
+    "type|internal/manager|Config": false,
+    "type|internal/manager|FetchFunc": false,
+    "type|internal/manager|Handler": false,
+    "type|internal/manager|Record": false,
+    "type|internal/manager|RefreshPolicy": false,
+    "type|internal/manager|ResourceStatus": false,
+    "type|internal/manager|Spec": false,
+    "type|internal/manager|Store": false,
+    "type|internal/manager|Summary": false,
+    "type|internal/metrics|Metrics": true,
+    "type|internal/rewrite|BodyRewriteEntry": false,
+    "type|internal/rewrite|HostInfo": false,
+    "type|internal/rewrite|InputBoxEntry": false,
+    "type|internal/rewrite|LeadingTemplate": false,
+    "type|internal/rewrite|PanelInfo": false,
+    "type|internal/rewrite|ParseInput": false,
+    "type|internal/rewrite|ParseOutput": false,
+    "type|internal/rewrite|ParsedModule": false,
+    "type|internal/rewrite|ParsedRewrite": false,
+    "type|internal/rewrite|Parser": false,
+    "type|internal/rewrite|RewriteType": false,
+    "type|internal/rewrite|RuleFlags": false,
+    "type|internal/rewrite|SgArgument": false,
+    "type|internal/rule|ParseInput": false,
+    "type|internal/rule|ParseOutput": false,
+    "type|internal/rule|Parser": false,
+    "type|internal/server|Server": true,
+    "type|internal/subscription|Node": false,
+    "type|internal/subscription|Options": false,
+    "type|internal/subscription|Output": false,
+    "type|internal/subscription|Rename": false,
+    "type|internal/types|FileBody": true,
+    "type|internal/types|ResponseData": true,
+    "type|internal/types|ResponseWriter": true,
+    "var|internal/cache|ErrCapacity": true,
+    "var|internal/cache|ErrUnavailable": false,
+    "var|internal/config|Version": true,
+    "var|internal/manager|ErrConflict": false,
+    "var|internal/manager|ErrInvalid": false,
+    "var|internal/manager|ErrLimit": false,
+    "var|internal/manager|ErrNotFound": false,
+    "var|internal/ssrf|Enabled": true,
+    "var|internal/ssrf|ErrBlocked": true
+  }
+}

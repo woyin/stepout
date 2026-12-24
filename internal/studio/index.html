@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Stepout 管理工作台：管理订阅、文件、导出预览与分享链接。">
+  <title>Stepout 管理工作台</title>
+  <link rel="icon" href="/studio/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/studio/studio.css">
+  <script src="/studio/studio.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <section id="authView" class="auth-shell" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="brand brand-large">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div>
+          <p class="eyebrow">STEPOUT CONSOLE</p>
+          <h1 id="authTitle">Stepout 管理工作台</h1>
+        </div>
+      </div>
+      <p class="auth-lead">输入管理密钥后，即可管理订阅、文件、导出预览与分享链接。密钥只保存在当前页面的内存中。</p>
+      <form id="authForm" class="auth-form" autocomplete="off">
+        <label class="field-label" for="apiKeyInput">管理密钥</label>
+        <div class="secret-row">
+          <input id="apiKeyInput" class="input" type="password" name="api-key" placeholder="请输入管理密钥" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <button id="toggleKeyBtn" class="btn ghost" type="button" aria-label="显示或隐藏管理密钥">显示</button>
+        </div>
+        <p id="authError" class="form-error" role="alert" hidden></p>
+        <button id="authSubmit" class="btn primary btn-block" type="submit">进入工作台</button>
+      </form>
+      <ul class="auth-points">
+        <li>密钥仅存于内存，刷新或锁定后立即清除。</li>
+        <li>所有请求仅访问本站 <code>/api/v1</code>，通过授权头传递密钥。</li>
+        <li>不会写入地址栏、Cookie 或浏览器本地存储。</li>
+      </ul>
+      <footer class="auth-footer">
+        <a class="text-link" href="/">前往规则转换</a>
+      </footer>
+    </div>
+  </section>
+
+  <div id="appView" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <div class="brand-text">
+            <strong>Stepout 管理工作台</strong>
+            <span>订阅与文件控制台</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn ghost" href="/">规则转换</a>
+          <button id="lockBtn" class="btn ghost" type="button">锁定退出</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar" aria-label="资源分类">
+        <nav class="kind-nav" id="kindNav">
+          <button class="kind-tab active" type="button" data-kind="subscriptions" aria-pressed="true">
+            <span class="kind-name">订阅</span>
+            <span class="count-badge" id="subscriptionsCount">0</span>
+          </button>
+          <button class="kind-tab" type="button" data-kind="files" aria-pressed="false">
+            <span class="kind-name">文件</span>
+            <span class="count-badge" id="filesCount">0</span>
+          </button>
+        </nav>
+        <div class="sidebar-note">
+          <h2>使用提示</h2>
+          <p>本地资源直接保存正文；远程资源从链接拉取。订阅支持节点脚本、模板与多目标导出。</p>
+          <p>分享链接由服务端生成，可随时撤销。</p>
+        </div>
+      </aside>
+
+      <main id="main" class="content" tabindex="-1">
+        <section class="hero-row">
+          <div>
+            <h1 id="listTitle">订阅</h1>
+            <p id="listSubtitle" class="muted">管理订阅源、处理脚本与导出目标。</p>
+          </div>
+          <div class="toolbar">
+            <label class="search-box">
+              <span class="sr-only">搜索资源</span>
+              <input id="searchInput" type="search" placeholder="搜索名称或 ID" autocomplete="off">
+            </label>
+            <button id="refreshBtn" class="btn ghost" type="button">刷新</button>
+            <button id="newBtn" class="btn primary" type="button">新建订阅</button>
+          </div>
+        </section>
+
+        <div id="banner" class="banner" role="alert" hidden></div>
+        <div id="listState" class="list-state" role="status">正在加载…</div>
+        <section id="resourceList" class="resource-list" aria-live="polite"></section>
+        <section id="emptyState" class="empty" hidden>
+          <h2 id="emptyTitle">暂无订阅</h2>
+          <p id="emptyText" class="muted">点击“新建订阅”开始创建第一个资源。</p>
+          <button id="emptyNewBtn" class="btn primary" type="button">新建订阅</button>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="editorDialog" class="modal modal-wide" aria-labelledby="editorTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="editorTitle">新建订阅</h2>
+        <p id="editorSubtitle" class="muted">填写资源信息，保存后即可预览与分享。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="editorDialog" aria-label="关闭编辑窗口">×</button>
+    </div>
+    <form id="editorForm" class="modal-body" novalidate>
+      <p id="editorError" class="form-error" role="alert" hidden></p>
+      <div class="field">
+        <label class="field-label" for="specName">名称</label>
+        <input id="specName" class="input" type="text" maxlength="256" placeholder="例如：日常节点" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label class="field-label" for="specSource">来源</label>
+        <select id="specSource" class="input">
+          <option value="local">本地内容</option>
+          <option value="remote">远程链接</option>
+        </select>
+      </div>
+      <div class="field" id="contentField">
+        <label class="field-label" for="specContent">本地内容</label>
+        <textarea id="specContent" class="input textarea code" rows="9" placeholder="粘贴订阅正文或文件内容" spellcheck="false"></textarea>
+        <p class="field-hint">仅本地来源使用，正文最大 8 MiB。</p>
+      </div>
+      <div class="field" id="urlsField" hidden>
+        <label class="field-label" for="specUrls">远程链接</label>
+        <textarea id="specUrls" class="input textarea code" rows="4" placeholder="每行一个 HTTP(S) 链接，最多 16 个" spellcheck="false"></textarea>
+        <p class="field-hint">每行一个链接；远程文件仅支持单个链接。</p>
+      </div>
+      <div id="subscriptionFields">
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="specScript">节点脚本</label>
+            <button id="scriptSampleBtn" class="chip-btn" type="button">填入脚本示例</button>
+          </div>
+          <textarea id="specScript" class="input textarea code" rows="6" placeholder="function operator(proxies) { return proxies; }" spellcheck="false"></textarea>
+          <p class="field-hint">可选。脚本在服务端沙箱内运行，最大 128 KiB。</p>
+        </div>
+        <div class="field">
+          <div class="field-head">
+            <label class="field-label" for="specTemplate">配置模板</label>
+            <button id="templateSampleBtn" class="chip-btn" type="button">填入模板示例</button>
+          </div>
+          <textarea id="specTemplate" class="input textarea code" rows="5" placeholder="rules:&#10;  - MATCH,DIRECT" spellcheck="false"></textarea>
+          <p class="field-hint">可选。用于 Clash/Mihomo 等目标的策略组与规则模板，最大 1 MiB。</p>
+        </div>
+      </div>
+      <p id="fileNote" class="notice" hidden>文件资源不支持节点脚本与配置模板，导出时返回文件原始文本。</p>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-close="editorDialog">取消</button>
+        <button id="saveBtn" class="btn primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="previewDialog" class="modal modal-wide" aria-labelledby="previewTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="previewTitle">导出预览</h2>
+        <p id="previewSubtitle" class="muted">纯文本预览，不会执行或渲染导出内容。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="previewDialog" aria-label="关闭预览窗口">×</button>
+    </div>
+    <div class="preview-toolbar">
+      <label class="inline-field" id="previewTargetWrap">
+        <span>导出目标</span>
+        <select id="previewTarget" class="input select-compact">
+          <option value="clash">Clash</option>
+          <option value="mihomo">Mihomo</option>
+          <option value="surge">Surge</option>
+          <option value="loon">Loon</option>
+          <option value="egern">Egern</option>
+          <option value="shadowrocket">Shadowrocket</option>
+          <option value="uri">URI 列表</option>
+        </select>
+      </label>
+      <div class="preview-actions">
+        <button id="reloadPreviewBtn" class="btn ghost" type="button">重新生成</button>
+        <button id="copyPreviewBtn" class="btn primary" type="button">复制文本</button>
+      </div>
+    </div>
+    <p id="previewError" class="form-error" role="alert" hidden></p>
+    <div class="preview-body">
+      <pre id="previewText" class="preview-text" tabindex="0" aria-label="导出文本预览"></pre>
+      <p id="previewLoading" class="preview-loading" hidden>正在生成导出内容…</p>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close="previewDialog">关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="shareDialog" class="modal" aria-labelledby="shareTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="shareTitle">分享链接</h2>
+        <p id="shareSubtitle" class="muted">任何拿到链接的人都可以访问该导出。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="shareDialog" aria-label="关闭分享窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="shareError" class="form-error" role="alert" hidden></p>
+      <div id="shareResult" hidden>
+        <label class="field-label" for="sharePath">分享路径</label>
+        <div class="copy-row">
+          <input id="sharePath" class="input code" type="text" readonly>
+          <button id="copyShareBtn" class="btn primary" type="button">复制</button>
+        </div>
+        <p class="field-hint">只读路径，可在浏览器中打开验证。重新生成会让旧链接失效。</p>
+      </div>
+      <p id="sharePending" class="muted" hidden>正在生成分享链接…</p>
+    </div>
+    <div class="modal-actions">
+      <button id="revokeShareBtn" class="btn danger" type="button">撤销分享</button>
+      <button id="regenerateShareBtn" class="btn ghost" type="button">重新生成</button>
+      <button class="btn primary" type="button" data-close="shareDialog">完成</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmDialog" class="modal modal-sm" aria-labelledby="confirmTitle">
+    <div class="modal-head">
+      <h2 id="confirmTitle">确认操作</h2>
+      <button class="icon-btn" type="button" data-close="confirmDialog" aria-label="关闭确认窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirmText"></p>
+    </div>
+    <div class="modal-actions">
+      <button id="confirmCancelBtn" class="btn ghost" type="button">取消</button>
+      <button id="confirmOkBtn" class="btn danger" type="button">确认删除</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

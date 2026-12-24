@@ -1,0 +1,11 @@
+.git
+.gitignore
+.pi
+.pi-batch
+docs/experiment
+data
+*.cover
+*.test
+stepout
+Dockerfile
+fly.toml
