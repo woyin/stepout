@@ -4,6 +4,8 @@ Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整
 
 现有仓库基于 Script-Hub 的 Go 模块（`github.com/script-hub-org/script-hub`），配置、路由、转换与订阅处理均在 `internal/` 下，入口为根目录 `main.go`。
 
+> 后续 AI Agent 与贡献者的开发规范、完整 API 契约与质量门禁见 [AGENTS.md](AGENTS.md)。
+
 ## 旧域名兼容规则
 
 同一进程按可信 Host 精确分发，两个旧域名由新应用直接响应原路径（不做跳转、不依赖旧站在线）：
@@ -76,6 +78,33 @@ curl -s localhost:9100/healthz             # 健康检查
 4. `go run ./internal/quality -baseline docs/quality-baseline.json -cover /tmp/stepout.cover`
 
 第 4 步按 `docs/quality-baseline.json` 校验复杂度、文档与覆盖率，存在违规时以非零状态码退出。
+
+## Sub-Store 兼容写入 API
+
+兼容入口位于 `/{key}/api/*`、`/manage/<key>/api/*`（旧域名的 `{P}/api/*` 前缀按部署配置沿用）。JSON 请求需 `Content-Type: application/json`，响应统一为 `{"status":"success","data":...}` 或 `{"status":"failed","error":{...}}`；批量写入仅限当前命名空间，且写入后原生 `/manage/<key>/api/*` 立即可见。扩展数据（artifacts/settings/archives）持久化由 `internal/subextras` 提供。
+
+| 路径 | 方法 | 说明 |
+|---|---|---|
+| `/api/subs` | GET / POST / PUT | 列出订阅 / 新建 / 全量替换 |
+| `/api/sub/:name` | GET / PATCH / DELETE | 读取（`raw=1` 下载原始 JSON）/ 局部合并 / 删除 |
+| `/api/collections` | GET / POST / PUT | 列出 / 新建 / 全量替换组合订阅 |
+| `/api/collection/:name` | GET / PATCH / DELETE | 读取 / 局部合并 / 删除组合 |
+| `/api/files` | GET / POST / PUT | 列出文件（不含 `content`）/ 新建 / 全量替换 |
+| `/api/file/:name` | GET / PATCH / DELETE | GET 导出纯文本 / 局部合并 / 删除（`mode` 仅支持 `permanent`） |
+| `/api/wholeFile/:name` | GET | 读取完整文件文档（含 `content`） |
+| `/api/wholeFiles` | GET | 列出完整文件文档 |
+| `/api/tokens` | GET | 列出令牌授权（不返回明文） |
+| `/api/token` | POST | 签发令牌，明文仅返回一次 |
+| `/api/token/:token` | DELETE | 撤销令牌 |
+| `/api/artifacts` | GET / POST / PUT | 列出 / 创建 / 全量替换扩展产物 |
+| `/api/artifact/:name` | GET / PATCH / DELETE | 读取 / 局部合并 / 删除产物 |
+| `/api/sync/artifacts` | GET / POST | 产物同步（禁止自动探测、预取与无条件重试） |
+| `/api/settings` | GET / PATCH | 读取 / 局部更新扩展设置 |
+| `/api/archives` | GET / POST | 列出 / 创建归档记录 |
+| `/api/storage` | GET | 查询扩展存储用量与限额 |
+| `/api/utils/backup` | GET / POST | 下载 / 恢复整站备份（先校验后原子替换） |
+
+**`process` 数组支持范围**：`disabled:true` 跳过；支持 `Regex Filter`（`args.regex` + `args.keep`）、`Regex Rename Operator`、`Regex Delete Operator`、`Sort Operator`、`Script Filter` / `Script Operator`（仅 `args.mode` 为空或 `script` 且 `args.content` 非空，否则 422）；其他已启用操作、`mode=link`、未知顶层字段与非 `text` 文件返回 422 `UNSUPPORTED_FEATURE`。完整契约与错误码见 [AGENTS.md](AGENTS.md)。
 
 ## Fly.io 部署
 

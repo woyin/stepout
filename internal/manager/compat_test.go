@@ -240,8 +240,8 @@ func TestSubStoreEncodedNamesPATCHAndUnsupportedFeatures(t *testing.T) {
 	if request(t, h, "GET", path, nil).Code != 404 {
 		t.Fatal("old name survived rename")
 	}
-	if r := request(t, h, "DELETE", base+"file/renamed?mode=archive", nil); r.Code != 422 {
-		t.Fatal("archive silently converted to permanent delete", r.Code)
+	if r := request(t, h, "DELETE", base+"file/renamed?mode=invalid", nil); r.Code != 422 {
+		t.Fatal("unknown delete mode accepted", r.Code)
 	}
 	r = request(t, h, "GET", base+"wholeFile/renamed?raw=true", nil)
 	var raw map[string]any
@@ -272,6 +272,19 @@ func TestSubStoreEncodedNamesPATCHAndUnsupportedFeatures(t *testing.T) {
 	}
 	if r = request(t, h, "POST", base+"files", map[string]any{"name": "renamed", "source": "local"}); r.Code != 400 {
 		t.Fatal("duplicate name accepted")
+	}
+	if r = request(t, h, "DELETE", base+"file/renamed?mode=archive", nil); r.Code != 200 {
+		t.Fatalf("archive delete failed: %d %s", r.Code, r.Body.String())
+	}
+	var archiveEnv struct {
+		Status string           `json:"status"`
+		Data   []map[string]any `json:"data"`
+	}
+	if json.Unmarshal(request(t, h, "GET", base+"archives", nil).Body.Bytes(), &archiveEnv) != nil || archiveEnv.Status != "success" || len(archiveEnv.Data) == 0 || archiveEnv.Data[0]["name"] != "renamed" {
+		t.Fatalf("archive record missing: %#v", archiveEnv)
+	}
+	if r = request(t, h, "POST", base+"files", map[string]any{"name": "renamed", "source": "local", "content": "again"}); r.Code != 201 {
+		t.Fatalf("recreate after archive: %d %s", r.Code, r.Body.String())
 	}
 	req = httptest.NewRequest("DELETE", base+"file/renamed", nil)
 	rec = httptest.NewRecorder()

@@ -3,6 +3,7 @@ package manager
 import (
 	"github.com/script-hub-org/script-hub/internal/grants"
 	"github.com/script-hub-org/script-hub/internal/groups"
+	"github.com/script-hub-org/script-hub/internal/subextras"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,10 @@ func (h *Handler) initStepout(gate chan struct{}, dir string) error {
 	if err != nil {
 		return err
 	}
-	h.grants, err = grants.Open(filepath.Join(dir, "permissions"))
+	if h.grants, err = grants.Open(filepath.Join(dir, "permissions")); err != nil {
+		return err
+	}
+	h.extras, err = subextras.Open(filepath.Join(dir, "extras"))
 	return err
 }
 
@@ -117,7 +121,7 @@ func (h *Handler) extraAPIRoute(w http.ResponseWriter, r *http.Request, p []stri
 		}
 		h.flowRequest(w, r, p[2])
 	default:
-		return false
+		return h.dispatchExtraSubStore(w, r, p)
 	}
 	return true
 }

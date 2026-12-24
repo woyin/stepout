@@ -44,6 +44,12 @@ func documentFor(r Record) subStoreDocument {
 	if b, _ := json.Marshal(r.Spec.Processing); string(b) != "{}" {
 		setSubStore(doc, "processing", r.Spec.Processing)
 	}
+	if r.Spec.Script != "" {
+		setSubStore(doc, "script", r.Spec.Script)
+	}
+	if r.Spec.Template != "" {
+		setSubStore(doc, "template", r.Spec.Template)
+	}
 	return doc
 }
 func subStoreString(doc subStoreDocument, key string) (string, error) {
@@ -65,19 +71,6 @@ func recordFromDocument(kind string, doc subStoreDocument, old Record) (Record, 
 	for _, k := range []string{"mergeSources", "proxy", "ignoreFailedRemoteSub", "ignoreFailedRemoteFile", "responseTransformers", "agePublicKey", "sourceType", "sourceName"} {
 		if meaningfulSubStore(doc[k]) {
 			return Record{}, fmt.Errorf("%w: %s", errSubStoreUnsupported, k)
-		}
-	}
-	if value, ok := doc["process"]; ok && string(value) != "null" {
-		var operations []map[string]json.RawMessage
-		if json.Unmarshal(value, &operations) != nil {
-			return Record{}, fmt.Errorf("%w: process must be an array", ErrInvalid)
-		}
-		for _, op := range operations {
-			var disabled bool
-			_ = json.Unmarshal(op["disabled"], &disabled)
-			if !disabled {
-				return Record{}, fmt.Errorf("%w: process operations", errSubStoreUnsupported)
-			}
 		}
 	}
 	name, err := subStoreString(doc, "name")
@@ -152,9 +145,17 @@ func recordFromDocument(kind string, doc subStoreDocument, old Record) (Record, 
 		}
 		spec.Headers = normalized
 	}
+	if err := applySubStoreFlatFields(doc, &spec); err != nil {
+		return Record{}, err
+	}
 	if value, ok := doc["processing"]; ok {
 		if json.Unmarshal(value, &spec.Processing) != nil {
 			return Record{}, fmt.Errorf("%w: invalid processing options", ErrInvalid)
+		}
+	}
+	if value, ok := doc["process"]; ok && string(value) != "null" {
+		if err := parseSubStoreProcess(value, &spec); err != nil {
+			return Record{}, err
 		}
 	}
 	if kind == "files" {
@@ -177,7 +178,7 @@ func recordFromDocument(kind string, doc subStoreDocument, old Record) (Record, 
 	for k, v := range doc {
 		r.SubStore[k] = append(json.RawMessage(nil), v...)
 	}
-	for _, k := range []string{"name", "source", "id", "_id", "subscriptions", "processing"} {
+	for _, k := range []string{"name", "source", "id", "_id", "subscriptions", "processing", "script", "template"} {
 		delete(r.SubStore, k)
 	}
 	if source == "local" {

@@ -200,15 +200,7 @@ func (h *Handler) compat(w http.ResponseWriter, r *http.Request, offset int) {
 			h.subStoreMethod(w)
 			return
 		}
-		if mode := r.URL.Query().Get("mode"); mode != "" && mode != "permanent" {
-			h.subStoreFailure(w, errSubStoreUnsupported)
-			return
-		}
-		if err := h.store.subStoreDelete(kind, name, strings.Trim(r.Header.Get("If-Match"), `"`)); err != nil {
-			h.subStoreFailure(w, err)
-			return
-		}
-		h.subStoreSuccess(w, 200, nil)
+		h.handleCompatDelete(w, r, kind, name)
 	default:
 		h.subStoreMethod(w)
 	}

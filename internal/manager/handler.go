@@ -21,6 +21,7 @@ import (
 	"github.com/script-hub-org/script-hub/internal/cache"
 	"github.com/script-hub-org/script-hub/internal/grants"
 	"github.com/script-hub-org/script-hub/internal/groups"
+	"github.com/script-hub-org/script-hub/internal/subextras"
 	"github.com/script-hub-org/script-hub/internal/subscription"
 	"github.com/script-hub-org/script-hub/internal/types"
 )
@@ -54,6 +55,7 @@ type flight struct {
 type Handler struct {
 	groups            *groups.Store
 	grants            *grants.Store
+	extras            *subextras.Store
 	jobs              sync.WaitGroup
 	scheduled         map[string]*scheduledJob
 	prepMu            sync.Mutex
