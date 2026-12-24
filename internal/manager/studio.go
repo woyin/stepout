@@ -52,6 +52,20 @@ func validateSpecExtensions(kind string, s Spec) error {
 	return nil
 }
 
+// isStudioExtraRoute 判断去除 /api/v1/ 前缀后的路径是否属于扩展兼容接口。
+func isStudioExtraRoute(parts []string) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	switch parts[0] {
+	case "collections", "collection", "tokens", "token", "sub":
+		return true
+	case "download":
+		return len(parts) > 1 && parts[1] == "collection"
+	}
+	return false
+}
+
 // Studio 由已验证管理令牌的路由调用，保留原管理接口的同源检查和版本控制。
 func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
 	if !h.validOrigin(w, r) {
@@ -61,8 +75,19 @@ func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
 		h.gistRequest(w, r)
 		return
 	}
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/v1/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if isStudioExtraRoute(parts) {
+		route := parts
+		if parts[0] != "download" {
+			route = append([]string{"api"}, parts...)
+		}
+		if h.extraRoute(w, r, route) {
+			return
+		}
+	}
 	c := r.Clone(r.Context())
-	c.URL.Path = "/manage/" + h.cfg.BackendKey + "/api/" + strings.TrimPrefix(r.URL.Path, "/api/v1/")
+	c.URL.Path = "/manage/" + h.cfg.BackendKey + "/api/" + trimmed
 	c.URL.RawPath = ""
 	h.ServeHTTP(w, c)
 }

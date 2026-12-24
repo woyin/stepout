@@ -57,6 +57,8 @@ fly secrets set --app stepout \
 > fly secrets set --app stepout GIST_TOKEN="ghp_xxx"
 > ```
 > 若迁移现有服务，请将 `MANAGER_BACKEND_KEY` 和 `SUBSTORE_BACKEND_KEY` 设为原服务正在使用的密钥，以保证旧订阅和发布链接无需改动。
+>
+> `SUBSTORE_BACKEND_KEY` 为 Sub-Store 独立命名空间密钥，除通过 Fly Secrets 预设外，也可登录 `/studio/` 在「我的与系统」中在线修改或一键热轮换；配置持久化到 `/data/manager/stepout-spaces.json`，立即生效无需重启，并可在工作台顶部直接切换管理两个命名空间。
 
 ## 4. 部署
 
@@ -103,6 +105,12 @@ curl -fsS "https://substore.woyin.me/<SUB_KEY>/api/subs"
 # 5. 跨域名密钥隔离（应返回 404）
 curl -s -o /dev/null -w '%{http_code}\n' "https://substore.woyin.me/<HUB_KEY>/api/subs"
 ```
+
+## 7. 管理工作台 `/studio/`
+
+- `/studio/` 已整合原 `/manage/#profile` 全部能力：系统状态、快照备份恢复、Gist 同步、兼容 Backend URL 复制；并支持组合订阅、限次令牌与规则转换。
+- Sub-Store 使用独立命名空间密钥 `SUBSTORE_BACKEND_KEY`：可通过 Fly Secrets 预设，也可登录 `/studio/` 在「我的与系统」里在线修改或一键热轮换，持久化到 `/data/manager/stepout-spaces.json`，立即生效无需重启。
+- 工作台顶部可直接切换管理两个命名空间。
 
 查看运行日志与内存水位：
 

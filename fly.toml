@@ -1,6 +1,6 @@
-# Stepout on Fly.io — 1x shared CPU (cpus=1), 256MB RAM
+# Stepout on Fly.io — 1x shared CPU (cpus=1), 256MB RAM, LAX
 app = "stepout"
-primary_region = "sin"
+primary_region = "sjc"
 
 [build]
   dockerfile = "Dockerfile"
@@ -11,17 +11,19 @@ primary_region = "sin"
   GOMEMLIMIT = "144MiB"
   CACHE_DIR = "/data/cache"
   MANAGER_DATA_DIR = "/data/manager"
+  CACHE_TTL_SECONDS = "86400"
+  CACHE_MAX_BYTES = "671088640"
   MAX_CONCURRENT_CONVERSIONS = "1"
   MANAGER_CONCURRENCY = "1"
   MANAGER_MAX_QUEUE = "4"
+  STEPOUT_HOST = "stepout.fly.dev"
   SUBSTORE_HOST = "substore.woyin.me"
-  SCRIPTHUB_HOST = "scripthub.woyin.me"
-  STEPOUT_HOST = "stepout.woyin.me"
 
 [http_service]
   internal_port = 9100
   force_https = true
   auto_stop_machines = false
+  auto_start_machines = true
   min_machines_running = 1
   processes = ["app"]
 
@@ -33,9 +35,8 @@ primary_region = "sin"
     path = "/healthz"
 
 [[vm]]
-  size = "shared-cpu-1x"
+  cpu_kind = "shared"
   cpus = 1
-  memory = "256mb"
   memory_mb = 256
 
 [mounts]

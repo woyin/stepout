@@ -14,7 +14,7 @@ Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整
 | `scripthub.woyin.me` | `/manage/{key}/…`、`/{key}/api/files`、`/{key}/download/{name}`、`/share/subscriptions/{id}/{token}`、`/share/files/{id}/{token}` | 启用时保留原生与兼容 API 包装、管理书签及原分享权限 |
 | `substore.woyin.me` | `{P}/download/{name}[/{target}]`、`{P}/download/collection/{name}[/{target}]`、`{P}/api/*` | 沿用现有前缀 `P`（可为空，仅取自部署配置）、编码与 User-Agent 选择逻辑 |
 | `substore.woyin.me` | `/share/sub/…`、`/share/col/…`、`/share/file/…` | 保留分享入口、查询参数、目标格式、令牌次数与过期行为 |
-| `stepout.woyin.me` | `/`、`/studio` 等管理入口 | 新界面与管理 API，默认拒绝其他域名访问管理 API |
+| `stepout.woyin.me` | `/`、`/studio` 等管理入口 | 新界面与管理 API，默认拒绝其他域名访问管理 API；`/studio/` 已整合原 `/manage/#profile` 全部能力（系统状态、快照备份恢复、Gist 同步、兼容 Backend URL 复制）及组合订阅、限次令牌、规则转换 |
 
 未知 Host 在已配置 Host 白名单（`SCRIPTHUB_HOST` / `STEPOUT_HOST` 等）时返回 404；`/healthz` 始终可用。旧路径在 SPA 回退与任何路径清理之前处理，保留 RawPath、RawQuery、重复参数、尾斜杠、请求方法、请求体、UA 与原有响应头。
 
@@ -30,7 +30,7 @@ Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整
 | `SUBSTORE_HOST` | `substore.woyin.me` | Sub-Store 旧域名 |
 | `SCRIPTHUB_HOST` | 空 | Script-Hub 旧域名（如 `scripthub.woyin.me`） |
 | `STEPOUT_HOST` | 空 | Stepout 管理域名（如 `stepout.woyin.me`） |
-| `SUBSTORE_BACKEND_KEY` | 空 | Sub-Store 后端密钥（敏感） |
+| `SUBSTORE_BACKEND_KEY` | 空 | Sub-Store 独立命名空间密钥（敏感）；可用 Fly Secrets 预设，也可登录 `/studio/` 在「我的与系统」在线修改或一键热轮换（持久化到 `/data/manager/stepout-spaces.json`，立即生效无需重启），并在工作台顶部直接切换管理两个命名空间 |
 | `MANAGER_BACKEND_KEY` | 空 | 管理端后端密钥（敏感） |
 | `GIST_TOKEN` | 空 | Gist 同步令牌（敏感） |
 | `CACHE_DIR` / `CACHE_TTL_SECONDS` / `CACHE_MAX_BYTES` | 系统临时目录下 `script-hub-cache` / `86400` / `800<<20` | 缓存目录与限额 |
@@ -51,6 +51,8 @@ fly secrets set SUBSTORE_BACKEND_KEY=... MANAGER_BACKEND_KEY=... GIST_TOKEN=...
 ```
 
 非敏感配置（`SUBSTORE_HOST`、`SCRIPTHUB_HOST`、`STEPOUT_HOST`、`GOMAXPROCS`、`GOMEMLIMIT`、`CACHE_DIR`、`MANAGER_DATA_DIR`、并发与队列上限等）放在 `fly.toml` 的 `[env]` 中。
+
+`SUBSTORE_BACKEND_KEY` 既可通过 Fly Secrets 预设，也可登录 `/studio/` 在「我的与系统」里在线修改或一键热轮换，修改会持久化到 `/data/manager/stepout-spaces.json` 并立即生效、无需重启；工作台顶部可切换管理两个命名空间。
 
 ## 本地运行
 

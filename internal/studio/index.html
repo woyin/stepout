@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Stepout 管理工作台：管理订阅、文件、导出预览与分享链接。">
+  <meta name="description" content="Stepout 中文管理工作台：整合订阅、组合订阅、文件、规则转换、分享令牌与系统备份。">
   <title>Stepout 管理工作台</title>
   <link rel="icon" href="/studio/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/studio/studio.css">
@@ -22,7 +22,7 @@
           <h1 id="authTitle">Stepout 管理工作台</h1>
         </div>
       </div>
-      <p class="auth-lead">输入管理密钥后，即可管理订阅、文件、导出预览与分享链接。密钥只保存在当前页面的内存中。</p>
+      <p class="auth-lead">输入管理密钥后，即可管理订阅、组合订阅、文件、规则转换、分享令牌与系统备份。密钥只保存在当前页面的内存中。</p>
       <form id="authForm" class="auth-form" autocomplete="off">
         <label class="field-label" for="apiKeyInput">管理密钥</label>
         <div class="secret-row">
@@ -50,10 +50,18 @@
           <span class="brand-mark" aria-hidden="true">S</span>
           <div class="brand-text">
             <strong>Stepout 管理工作台</strong>
-            <span>订阅与文件控制台</span>
+            <span>订阅与规则控制台</span>
           </div>
         </div>
         <div class="topbar-actions">
+          <label class="space-switch" for="spaceSelect">
+            <span>工作空间</span>
+            <select id="spaceSelect" class="input select-compact" aria-label="切换工作空间">
+              <option value="main">主空间</option>
+              <option value="substore">Sub-Store 独立空间</option>
+            </select>
+          </label>
+          <span id="spaceStatus" class="space-status" role="status"></span>
           <a class="btn ghost" href="/">规则转换</a>
           <button id="lockBtn" class="btn ghost" type="button">锁定退出</button>
         </div>
@@ -61,47 +69,358 @@
     </header>
 
     <div class="workspace">
-      <aside class="sidebar" aria-label="资源分类">
+      <aside class="sidebar" aria-label="主导航">
         <nav class="kind-nav" id="kindNav">
-          <button class="kind-tab active" type="button" data-kind="subscriptions" aria-pressed="true">
-            <span class="kind-name">订阅</span>
+          <button class="kind-tab active" type="button" data-view="subscriptions" aria-pressed="true">
+            <span class="kind-name">订阅管理</span>
             <span class="count-badge" id="subscriptionsCount">0</span>
           </button>
-          <button class="kind-tab" type="button" data-kind="files" aria-pressed="false">
-            <span class="kind-name">文件</span>
+          <button class="kind-tab" type="button" data-view="collections" aria-pressed="false">
+            <span class="kind-name">组合订阅</span>
+            <span class="count-badge" id="collectionsCount">0</span>
+          </button>
+          <button class="kind-tab" type="button" data-view="files" aria-pressed="false">
+            <span class="kind-name">文件管理</span>
             <span class="count-badge" id="filesCount">0</span>
+          </button>
+          <button class="kind-tab" type="button" data-view="convert" aria-pressed="false">
+            <span class="kind-name">规则与重写转换</span>
+          </button>
+          <button class="kind-tab" type="button" data-view="tokens" aria-pressed="false">
+            <span class="kind-name">分享与令牌</span>
+            <span class="count-badge" id="tokensCount">0</span>
+          </button>
+          <button class="kind-tab" type="button" data-view="system" aria-pressed="false">
+            <span class="kind-name">我的与系统</span>
           </button>
         </nav>
         <div class="sidebar-note">
           <h2>使用提示</h2>
-          <p>本地资源直接保存正文；远程资源从链接拉取。订阅支持节点脚本、模板与多目标导出。</p>
-          <p>分享链接由服务端生成，可随时撤销。</p>
+          <p>订阅支持本地与远程来源、多链接、自定义请求头、节点处理、定时刷新、脚本与模板。</p>
+          <p>切换工作空间后，所有请求会自动附带对应空间标识。</p>
         </div>
       </aside>
 
       <main id="main" class="content" tabindex="-1">
-        <section class="hero-row">
-          <div>
-            <h1 id="listTitle">订阅</h1>
-            <p id="listSubtitle" class="muted">管理订阅源、处理脚本与导出目标。</p>
+        <div id="banner" class="banner" role="alert" hidden></div>
+
+        <section id="viewSubscriptions" class="view" aria-labelledby="subTitle">
+          <div class="hero-row">
+            <div>
+              <h1 id="subTitle">订阅管理</h1>
+              <p class="muted">管理本地与远程订阅、节点处理、定时刷新、脚本、模板、流量与多目标导出。</p>
+            </div>
+            <div class="toolbar">
+              <label class="search-box">
+                <span class="sr-only">搜索订阅</span>
+                <input id="subSearchInput" type="search" placeholder="搜索名称或 ID" autocomplete="off">
+              </label>
+              <button id="subRefreshBtn" class="btn ghost" type="button">刷新</button>
+              <button id="subNewBtn" class="btn primary" type="button">新建订阅</button>
+            </div>
           </div>
-          <div class="toolbar">
-            <label class="search-box">
-              <span class="sr-only">搜索资源</span>
-              <input id="searchInput" type="search" placeholder="搜索名称或 ID" autocomplete="off">
-            </label>
-            <button id="refreshBtn" class="btn ghost" type="button">刷新</button>
-            <button id="newBtn" class="btn primary" type="button">新建订阅</button>
+          <div id="subListState" class="list-state" role="status">正在加载订阅…</div>
+          <section id="subList" class="resource-list" aria-live="polite"></section>
+          <section id="subEmpty" class="empty" hidden>
+            <h2>暂无订阅</h2>
+            <p class="muted">点击“新建订阅”开始创建第一个订阅。</p>
+            <button id="subEmptyNewBtn" class="btn primary" type="button">新建订阅</button>
+          </section>
+        </section>
+
+        <section id="viewCollections" class="view" aria-labelledby="colTitle" hidden>
+          <div class="hero-row">
+            <div>
+              <h1 id="colTitle">组合订阅</h1>
+              <p class="muted">将多个订阅按顺序组合，统一处理节点、脚本与多目标导出。</p>
+            </div>
+            <div class="toolbar">
+              <button id="colRefreshBtn" class="btn ghost" type="button">刷新</button>
+              <button id="colSaveAllBtn" class="btn ghost" type="button">全量保存</button>
+              <button id="colNewBtn" class="btn primary" type="button">新建组合</button>
+            </div>
+          </div>
+          <div id="colListState" class="list-state" role="status">正在加载组合订阅…</div>
+          <section id="colList" class="resource-list" aria-live="polite"></section>
+          <section id="colEmpty" class="empty" hidden>
+            <h2>暂无组合订阅</h2>
+            <p class="muted">点击“新建组合”把多个订阅合并为一个输出。</p>
+            <button id="colEmptyNewBtn" class="btn primary" type="button">新建组合</button>
+          </section>
+        </section>
+
+        <section id="viewFiles" class="view" aria-labelledby="fileTitle" hidden>
+          <div class="hero-row">
+            <div>
+              <h1 id="fileTitle">文件管理</h1>
+              <p class="muted">管理本地文本与远程文件，支持预览、导出与基础分享。</p>
+            </div>
+            <div class="toolbar">
+              <label class="search-box">
+                <span class="sr-only">搜索文件</span>
+                <input id="fileSearchInput" type="search" placeholder="搜索名称或 ID" autocomplete="off">
+              </label>
+              <button id="fileRefreshBtn" class="btn ghost" type="button">刷新</button>
+              <button id="fileNewBtn" class="btn primary" type="button">新建文件</button>
+            </div>
+          </div>
+          <div id="fileListState" class="list-state" role="status">正在加载文件…</div>
+          <section id="fileList" class="resource-list" aria-live="polite"></section>
+          <section id="fileEmpty" class="empty" hidden>
+            <h2>暂无文件</h2>
+            <p class="muted">点击“新建文件”开始创建第一个文件资源。</p>
+            <button id="fileEmptyNewBtn" class="btn primary" type="button">新建文件</button>
+          </section>
+        </section>
+
+        <section id="viewConvert" class="view" aria-labelledby="convertTitle" hidden>
+          <div class="hero-row">
+            <div>
+              <h1 id="convertTitle">规则与重写转换</h1>
+              <p class="muted">直接调用 <code>POST /api/convert</code>，完成 Quantumult X、Surge、Loon、Stash 等规则与重写格式转换。</p>
+            </div>
+          </div>
+          <form id="convertForm" class="panel" novalidate>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field-label" for="convertType">来源类型</label>
+                <select id="convertType" class="input">
+                  <option value="qx-rewrite">Quantumult X 重写</option>
+                  <option value="surge-module">Surge 模块</option>
+                  <option value="loon-plugin">Loon 插件</option>
+                  <option value="all-module">自动识别模块</option>
+                  <option value="rule-set">规则集</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="convertTarget">目标格式</label>
+                <select id="convertTarget" class="input">
+                  <option value="surge-module">Surge 模块</option>
+                  <option value="stash-stoverride">Stash 覆写</option>
+                  <option value="loon-plugin">Loon 插件</option>
+                  <option value="shadowrocket-module">Shadowrocket 模块</option>
+                  <option value="egern-module">Egern 模块</option>
+                  <option value="qx-rewrite">Quantumult X 重写</option>
+                  <option value="surge-rule-set">Surge 规则集</option>
+                  <option value="stash-rule-set">Stash 规则集</option>
+                  <option value="loon-rule-set">Loon 规则集</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="convertUrls">远程链接（可选，每行一个）</label>
+              <textarea id="convertUrls" class="input textarea code" rows="3" placeholder="每行一个远程规则或模块链接" spellcheck="false"></textarea>
+              <p class="field-hint">填写远程链接时优先拉取远程内容；留空则使用下方本地文本。</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="convertLocalText">本地文本</label>
+              <textarea id="convertLocalText" class="input textarea code" rows="8" placeholder="粘贴 QX 重写、Surge 模块、Loon 插件或规则集内容" spellcheck="false"></textarea>
+            </div>
+            <div class="field">
+              <label class="field-label" for="convertPolicy">策略名称（可选）</label>
+              <input id="convertPolicy" class="input" type="text" placeholder="例如 DIRECT" autocomplete="off">
+            </div>
+            <p id="convertError" class="form-error" role="alert" hidden></p>
+            <div class="toolbar toolbar-left">
+              <button id="convertSubmitBtn" class="btn primary" type="submit">开始转换</button>
+              <button id="convertCopyBtn" class="btn ghost" type="button">复制结果</button>
+              <button id="convertCompatBtn" class="btn ghost" type="button">复制兼容链接</button>
+              <button id="convertClearBtn" class="btn ghost" type="button">清空</button>
+            </div>
+          </form>
+          <div class="panel">
+            <div class="field-head">
+              <h2 class="panel-title">转换结果</h2>
+              <span id="convertStatus" class="muted" role="status">尚未转换</span>
+            </div>
+            <pre id="convertOutput" class="preview-text" tabindex="0" aria-label="转换结果"></pre>
           </div>
         </section>
 
-        <div id="banner" class="banner" role="alert" hidden></div>
-        <div id="listState" class="list-state" role="status">正在加载…</div>
-        <section id="resourceList" class="resource-list" aria-live="polite"></section>
-        <section id="emptyState" class="empty" hidden>
-          <h2 id="emptyTitle">暂无订阅</h2>
-          <p id="emptyText" class="muted">点击“新建订阅”开始创建第一个资源。</p>
-          <button id="emptyNewBtn" class="btn primary" type="button">新建订阅</button>
+        <section id="viewTokens" class="view" aria-labelledby="tokenTitle" hidden>
+          <div class="hero-row">
+            <div>
+              <h1 id="tokenTitle">分享与令牌</h1>
+              <p class="muted">签发 sub / col / file 限次或限时令牌，查看授权列表并撤销令牌。</p>
+            </div>
+            <div class="toolbar">
+              <button id="tokenRefreshBtn" class="btn ghost" type="button">刷新令牌</button>
+            </div>
+          </div>
+          <form id="tokenForm" class="panel" novalidate>
+            <h2 class="panel-title">签发令牌</h2>
+            <div class="field-grid">
+              <div class="field">
+                <label class="field-label" for="tokenType">授权类型</label>
+                <select id="tokenType" class="input">
+                  <option value="sub">sub · 单条订阅</option>
+                  <option value="col">col · 组合订阅</option>
+                  <option value="file">file · 文件</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="tokenName">资源名称</label>
+                <input id="tokenName" class="input" type="text" maxlength="256" placeholder="订阅、组合或文件名称" autocomplete="off" required>
+              </div>
+              <div class="field">
+                <label class="field-label" for="tokenMode">限制方式</label>
+                <select id="tokenMode" class="input">
+                  <option value="duration">限时</option>
+                  <option value="count">限次</option>
+                  <option value="datetime">到期时间</option>
+                  <option value="none">不限</option>
+                </select>
+              </div>
+              <div class="field" id="tokenDurationField">
+                <label class="field-label" for="tokenDurationValue">有效时长</label>
+                <div class="secret-row">
+                  <input id="tokenDurationValue" class="input" type="number" min="1" step="1" value="30">
+                  <select id="tokenDurationUnit" class="input select-compact">
+                    <option value="m">分钟</option>
+                    <option value="h">小时</option>
+                    <option value="d" selected>天</option>
+                    <option value="w">周</option>
+                    <option value="y">年</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field" id="tokenCountField" hidden>
+                <label class="field-label" for="tokenCount">可核销次数</label>
+                <input id="tokenCount" class="input" type="number" min="1" step="1" value="10">
+              </div>
+              <div class="field" id="tokenDatetimeField" hidden>
+                <label class="field-label" for="tokenDatetime">到期时间</label>
+                <input id="tokenDatetime" class="input" type="datetime-local">
+              </div>
+              <div class="field">
+                <label class="field-label" for="tokenCustom">自定义令牌（可选）</label>
+                <input id="tokenCustom" class="input code" type="text" maxlength="512" placeholder="留空自动生成" autocomplete="off">
+              </div>
+            </div>
+            <p id="tokenError" class="form-error" role="alert" hidden></p>
+            <div class="toolbar toolbar-left">
+              <button id="tokenSubmitBtn" class="btn primary" type="submit">签发令牌</button>
+            </div>
+          </form>
+          <div id="tokenResultWrap" class="panel" hidden>
+            <h2 class="panel-title">新签发令牌（仅显示一次）</h2>
+            <div class="copy-row">
+              <input id="tokenResultValue" class="input code" type="text" readonly>
+              <button id="tokenCopyResultBtn" class="btn primary" type="button">复制</button>
+              <button id="tokenRevokeResultBtn" class="btn danger" type="button">撤销</button>
+            </div>
+            <p class="field-hint">令牌明文不会再次出现在列表中，请及时复制保存。</p>
+          </div>
+          <div class="panel">
+            <h2 class="panel-title">撤销令牌</h2>
+            <div class="copy-row">
+              <input id="revokeTokenInput" class="input code" type="text" placeholder="粘贴令牌明文" autocomplete="off">
+              <button id="revokeTokenBtn" class="btn danger" type="button">撤销令牌</button>
+            </div>
+          </div>
+          <div id="tokenListState" class="list-state" role="status">正在加载令牌…</div>
+          <section id="tokenList" class="resource-list" aria-live="polite"></section>
+        </section>
+
+        <section id="viewSystem" class="view" aria-labelledby="systemTitle" hidden>
+          <div class="hero-row">
+            <div>
+              <h1 id="systemTitle">我的与系统</h1>
+              <p class="muted">系统状态、运行指标、备份恢复、Gist 同步、Backend URL 与 Sub-Store 独立命名空间密钥。</p>
+            </div>
+            <div class="toolbar">
+              <button id="systemRefreshBtn" class="btn ghost" type="button">刷新系统信息</button>
+            </div>
+          </div>
+          <p id="systemError" class="form-error" role="alert" hidden></p>
+          <div class="panel-grid">
+            <section class="panel">
+              <h2 class="panel-title">系统状态</h2>
+              <pre id="systemStatus" class="preview-text preview-compact" tabindex="0" aria-label="系统状态"></pre>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">运行指标</h2>
+              <div id="metricsList" class="metric-list"></div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">备份与恢复</h2>
+              <p id="backupStatusText" class="muted">正在读取备份状态…</p>
+              <div class="toolbar toolbar-left">
+                <button id="createBackupBtn" class="btn primary" type="button">手动快照</button>
+                <button id="downloadBackupBtn" class="btn ghost" type="button">下载最新备份</button>
+                <input id="restoreFile" class="sr-only" type="file" accept=".gz,.tar.gz,application/gzip">
+                <button id="chooseRestoreBtn" class="btn ghost" type="button">选择 .tar.gz 恢复</button>
+              </div>
+              <p class="field-hint">备份包含订阅地址与凭据，请妥善保管。恢复会替换当前命名空间的全部资源。</p>
+              <div id="backupList" class="backup-list"></div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">Gist 备份与发布</h2>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="gistToken">GitHub Token（可选）</label>
+                  <input id="gistToken" class="input code" type="password" placeholder="留空使用服务端配置" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gistId">Gist ID（可选）</label>
+                  <input id="gistId" class="input code" type="text" placeholder="已有 Gist ID" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gistName">文件名（可选）</label>
+                  <input id="gistName" class="input" type="text" placeholder="stepout-backup.tar.gz" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gistKind">发布资源类型</label>
+                  <select id="gistKind" class="input">
+                    <option value="subscriptions">订阅</option>
+                    <option value="files">文件</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gistResourceId">发布资源 ID</label>
+                  <input id="gistResourceId" class="input code" type="text" placeholder="资源 ID" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="gistTarget">发布目标</label>
+                  <select id="gistTarget" class="input">
+                    <option value="clash">clash</option>
+                    <option value="mihomo">mihomo</option>
+                    <option value="surge">surge</option>
+                    <option value="loon">loon</option>
+                    <option value="egern">egern</option>
+                    <option value="shadowrocket">shadowrocket</option>
+                    <option value="uri">uri</option>
+                    <option value="text">text</option>
+                  </select>
+                </div>
+              </div>
+              <div class="toolbar toolbar-left">
+                <button id="gistBackupBtn" class="btn primary" type="button">Gist 备份</button>
+                <button id="gistRestoreBtn" class="btn ghost" type="button">Gist 恢复</button>
+                <button id="gistPublishBtn" class="btn ghost" type="button">Gist 发布</button>
+              </div>
+              <pre id="gistResult" class="preview-text preview-compact" tabindex="0" aria-label="Gist 操作结果"></pre>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">Backend URL</h2>
+              <p class="field-hint">用于兼容客户端或 Sub-Store 前端连接当前工作空间。</p>
+              <div class="copy-row">
+                <input id="backendUrlInput" class="input code" type="text" readonly>
+                <button id="copyBackendUrlBtn" class="btn primary" type="button">复制 Backend URL</button>
+              </div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">Sub-Store 独立命名空间密钥</h2>
+              <p id="spaceInfo" class="muted">正在读取工作空间信息…</p>
+              <div class="copy-row">
+                <input id="substoreKeyInput" class="input code" type="text" placeholder="Sub-Store 独立空间密钥" autocomplete="off" spellcheck="false">
+                <button id="saveSubstoreKeyBtn" class="btn primary" type="button">保存密钥</button>
+                <button id="rotateSubstoreKeyBtn" class="btn ghost" type="button">一键轮换</button>
+                <button id="copySubstoreKeyBtn" class="btn ghost" type="button">复制</button>
+              </div>
+              <p class="field-hint">密钥需为 32–128 位 URL 安全字符，保存后立即生效并持久化。</p>
+            </section>
+          </div>
         </section>
       </main>
     </div>
@@ -117,46 +436,97 @@
     </div>
     <form id="editorForm" class="modal-body" novalidate>
       <p id="editorError" class="form-error" role="alert" hidden></p>
-      <div class="field">
-        <label class="field-label" for="specName">名称</label>
-        <input id="specName" class="input" type="text" maxlength="256" placeholder="例如：日常节点" autocomplete="off" required>
-      </div>
-      <div class="field">
-        <label class="field-label" for="specSource">来源</label>
-        <select id="specSource" class="input">
-          <option value="local">本地内容</option>
-          <option value="remote">远程链接</option>
-        </select>
+      <div class="field-grid">
+        <div class="field">
+          <label class="field-label" for="specName">名称</label>
+          <input id="specName" class="input" type="text" maxlength="256" placeholder="例如：日常节点" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="specSource">来源</label>
+          <select id="specSource" class="input">
+            <option value="local">本地内容</option>
+            <option value="remote">远程链接</option>
+          </select>
+        </div>
       </div>
       <div class="field" id="contentField">
         <label class="field-label" for="specContent">本地内容</label>
-        <textarea id="specContent" class="input textarea code" rows="9" placeholder="粘贴订阅正文或文件内容" spellcheck="false"></textarea>
+        <textarea id="specContent" class="input textarea code" rows="8" placeholder="粘贴订阅正文或文件内容" spellcheck="false"></textarea>
         <p class="field-hint">仅本地来源使用，正文最大 8 MiB。</p>
       </div>
       <div class="field" id="urlsField" hidden>
         <label class="field-label" for="specUrls">远程链接</label>
-        <textarea id="specUrls" class="input textarea code" rows="4" placeholder="每行一个 HTTP(S) 链接，最多 16 个" spellcheck="false"></textarea>
-        <p class="field-hint">每行一个链接；远程文件仅支持单个链接。</p>
+        <textarea id="specUrls" class="input textarea code" rows="4" placeholder="每行一个链接，最多 16 个" spellcheck="false"></textarea>
+        <p class="field-hint">每行一个链接；文件资源仅支持单个链接。</p>
+      </div>
+      <div class="field" id="headersField" hidden>
+        <label class="field-label" for="specHeaders">自定义 Headers（JSON）</label>
+        <textarea id="specHeaders" class="input textarea code" rows="3" placeholder='{"User-Agent":"Clash"}' spellcheck="false"></textarea>
+        <p class="field-hint">可选。JSON 对象格式，键和值都必须是字符串。</p>
       </div>
       <div id="subscriptionFields">
+        <div class="panel panel-soft">
+          <h3 class="panel-subtitle">节点处理</h3>
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="specInclude">保留节点（include 正则）</label>
+              <input id="specInclude" class="input code" type="text" placeholder="例如 香港|新加坡" autocomplete="off">
+            </div>
+            <div class="field">
+              <label class="field-label" for="specExclude">排除节点（exclude 正则）</label>
+              <input id="specExclude" class="input code" type="text" placeholder="例如 过期|官网" autocomplete="off">
+            </div>
+          </div>
+          <div class="check-row">
+            <label class="check-label"><input id="specDeduplicate" type="checkbox"> 节点去重（deduplicate）</label>
+            <label class="check-label"><input id="specSort" type="checkbox"> 按名称排序（sort）</label>
+          </div>
+          <div class="field-head">
+            <span class="field-label">重命名规则（rename）</span>
+            <button id="addRenameBtn" class="chip-btn" type="button">添加规则</button>
+          </div>
+          <div id="specRenameList" class="rename-list"></div>
+        </div>
+        <div class="panel panel-soft">
+          <h3 class="panel-subtitle">定时刷新</h3>
+          <div class="check-row">
+            <label class="check-label"><input id="specRefreshEnabled" type="checkbox"> 启用定时刷新（enabled）</label>
+          </div>
+          <div class="field">
+            <label class="field-label" for="specRefreshInterval">刷新间隔（秒，intervalSeconds）</label>
+            <input id="specRefreshInterval" class="input" type="number" min="60" max="2592000" step="1" value="21600">
+          </div>
+          <div class="field">
+            <span class="field-label">刷新目标（targets）</span>
+            <div class="check-row" id="specRefreshTargets">
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="clash"> Clash</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="mihomo"> Mihomo</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="surge"> Surge</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="loon"> Loon</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="egern"> Egern</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="shadowrocket"> Shadowrocket</label>
+              <label class="check-label"><input type="checkbox" name="refreshTarget" value="uri"> URI</label>
+            </div>
+          </div>
+        </div>
         <div class="field">
           <div class="field-head">
-            <label class="field-label" for="specScript">节点脚本</label>
+            <label class="field-label" for="specScript">JS 脚本</label>
             <button id="scriptSampleBtn" class="chip-btn" type="button">填入脚本示例</button>
           </div>
-          <textarea id="specScript" class="input textarea code" rows="6" placeholder="function operator(proxies) { return proxies; }" spellcheck="false"></textarea>
+          <textarea id="specScript" class="input textarea code" rows="5" placeholder="function operator(proxies) { return proxies; }" spellcheck="false"></textarea>
           <p class="field-hint">可选。脚本在服务端沙箱内运行，最大 128 KiB。</p>
         </div>
         <div class="field">
           <div class="field-head">
-            <label class="field-label" for="specTemplate">配置模板</label>
+            <label class="field-label" for="specTemplate">Mihomo / Surge 配置模板</label>
             <button id="templateSampleBtn" class="chip-btn" type="button">填入模板示例</button>
           </div>
           <textarea id="specTemplate" class="input textarea code" rows="5" placeholder="rules:&#10;  - MATCH,DIRECT" spellcheck="false"></textarea>
-          <p class="field-hint">可选。用于 Clash/Mihomo 等目标的策略组与规则模板，最大 1 MiB。</p>
+          <p class="field-hint">可选。用于 Clash/Mihomo/Surge 等目标的策略组与规则模板，最大 1 MiB。</p>
         </div>
       </div>
-      <p id="fileNote" class="notice" hidden>文件资源不支持节点脚本与配置模板，导出时返回文件原始文本。</p>
+      <p id="fileNote" class="notice" hidden>文件资源不支持节点脚本、节点处理与配置模板，导出时返回文件原始文本。</p>
       <div class="modal-actions">
         <button class="btn ghost" type="button" data-close="editorDialog">取消</button>
         <button id="saveBtn" class="btn primary" type="submit">保存</button>
@@ -164,10 +534,59 @@
     </form>
   </dialog>
 
+  <dialog id="collectionDialog" class="modal modal-wide" aria-labelledby="collectionTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="collectionTitle">新建组合订阅</h2>
+        <p id="collectionSubtitle" class="muted">选择来源订阅并配置节点处理与脚本。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="collectionDialog" aria-label="关闭组合编辑窗口">×</button>
+    </div>
+    <form id="collectionForm" class="modal-body" novalidate>
+      <p id="collectionError" class="form-error" role="alert" hidden></p>
+      <div class="field">
+        <label class="field-label" for="colName">组合名称</label>
+        <input id="colName" class="input" type="text" maxlength="256" placeholder="例如：全部节点" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <span class="field-label">来源订阅（按勾选顺序组合）</span>
+        <div id="colSubscriptions" class="check-row check-column"></div>
+        <p class="field-hint">列表来自当前工作空间的订阅名称。</p>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label class="field-label" for="colInclude">保留节点（include 正则）</label>
+          <input id="colInclude" class="input code" type="text" placeholder="名称正则表达式" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="field-label" for="colExclude">排除节点（exclude 正则）</label>
+          <input id="colExclude" class="input code" type="text" placeholder="名称正则表达式" autocomplete="off">
+        </div>
+      </div>
+      <div class="check-row">
+        <label class="check-label"><input id="colDeduplicate" type="checkbox"> 节点去重（deduplicate）</label>
+        <label class="check-label"><input id="colSort" type="checkbox"> 按名称排序（sort）</label>
+      </div>
+      <div class="field-head">
+        <span class="field-label">重命名规则（rename）</span>
+        <button id="colAddRenameBtn" class="chip-btn" type="button">添加规则</button>
+      </div>
+      <div id="colRenameList" class="rename-list"></div>
+      <div class="field">
+        <label class="field-label" for="colScript">JS 脚本</label>
+        <textarea id="colScript" class="input textarea code" rows="5" placeholder="function operator(proxies) { return proxies; }" spellcheck="false"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" data-close="collectionDialog">取消</button>
+        <button id="collectionSaveBtn" class="btn primary" type="submit">保存组合</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="previewDialog" class="modal modal-wide" aria-labelledby="previewTitle">
     <div class="modal-head">
       <div>
-        <h2 id="previewTitle">导出预览</h2>
+        <h2 id="previewTitle">多目标导出预览</h2>
         <p id="previewSubtitle" class="muted">纯文本预览，不会执行或渲染导出内容。</p>
       </div>
       <button class="icon-btn" type="button" data-close="previewDialog" aria-label="关闭预览窗口">×</button>
@@ -227,6 +646,24 @@
     </div>
   </dialog>
 
+  <dialog id="flowDialog" class="modal" aria-labelledby="flowTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="flowTitle">流量查询</h2>
+        <p id="flowSubtitle" class="muted">来自订阅响应的流量与到期信息。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="flowDialog" aria-label="关闭流量窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="flowError" class="form-error" role="alert" hidden></p>
+      <p id="flowPending" class="muted" hidden>正在查询流量…</p>
+      <dl id="flowBody" class="flow-list"></dl>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" data-close="flowDialog">关闭</button>
+    </div>
+  </dialog>
+
   <dialog id="confirmDialog" class="modal modal-sm" aria-labelledby="confirmTitle">
     <div class="modal-head">
       <h2 id="confirmTitle">确认操作</h2>
@@ -237,7 +674,7 @@
     </div>
     <div class="modal-actions">
       <button id="confirmCancelBtn" class="btn ghost" type="button">取消</button>
-      <button id="confirmOkBtn" class="btn danger" type="button">确认删除</button>
+      <button id="confirmOkBtn" class="btn danger" type="button">确认</button>
     </div>
   </dialog>
 

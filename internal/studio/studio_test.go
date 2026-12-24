@@ -124,3 +124,35 @@ func TestAssetsStaySelfContained(t *testing.T) {
 		}
 	}
 }
+
+// TestAssetsWave3Workbench 验证六大导航与新增接口约定均存在且仍保持无内联约束。
+func TestAssetsWave3Workbench(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{"订阅管理", "组合订阅", "文件管理", "规则与重写转换", "分享与令牌", "我的与系统", "主空间", "Sub-Store 独立空间"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少导航或工作空间标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/spaces", "/spaces/substore", "X-Stepout-Space", "substore",
+		"/collections", "/collection/", "/download/collection/",
+		"/sub/flow/", "/api/convert", "/tokens", "/token/",
+		"/status", "/metrics", "/backup-status", "/backups", "/restore",
+		"/gist/", "Backend URL",
+		"include", "exclude", "rename", "deduplicate", "sort",
+		"intervalSeconds", "targets", "enabled",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
