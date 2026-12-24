@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -73,6 +74,11 @@ func TestSourceSharedAcrossTargetsAndConditionalRefresh(t *testing.T) {
 	}
 }
 func TestStaleBoundedAndRevisionIsolated(t *testing.T) {
+	synctest.Test(t, checkStaleBoundaries)
+}
+
+// checkStaleBoundaries 用虚拟时钟隔离磁盘写入和调度耗时，验证回退与硬过期边界。
+func checkStaleBoundaries(t *testing.T) {
 	h := newTestHandler(t, nil)
 	h.cfg.CacheTTL = 15 * time.Millisecond
 	h.cfg.StaleTTL = 180 * time.Millisecond
@@ -107,8 +113,14 @@ func TestStaleBoundedAndRevisionIsolated(t *testing.T) {
 	if r = request(t, h, "GET", path, nil); r.Code == 200 {
 		t.Fatal("old revision leaked")
 	}
-	// Original key cannot be read after its hard retention boundary.
-	time.Sleep(190 * time.Millisecond)
+	// 首次发布后 194ms 仍可读取原版本，196ms 必须已超过保留期。
+	time.Sleep(169 * time.Millisecond)
+	old, ok := h.cfg.Cache.GetRetained(outputKey(record, "egern"))
+	if !ok {
+		t.Fatal("缓存早于硬过期边界被清除")
+	}
+	closeBody(old)
+	time.Sleep(2 * time.Millisecond)
 	if _, ok := h.cfg.Cache.GetRetained(outputKey(record, "egern")); ok {
 		t.Fatal("unbounded stale retention")
 	}
