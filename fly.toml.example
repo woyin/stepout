@@ -1,9 +1,9 @@
 # Stepout Fly.io 配置模板（1x shared CPU / 256MB RAM）
-# 使用方式：cp fly.toml.example fly.toml，按需修改 app 名称、区域和域名。
+# 使用方式：cp fly.toml.example fly.toml，按需修改 app 名称和域名；区域固定为 sjc（SJC 圣何塞）。
 # 敏感密钥（MANAGER_BACKEND_KEY、SUBSTORE_BACKEND_KEY、GIST_TOKEN）请通过 `fly secrets set` 注入，切勿写入此文件。
 
 app = "stepout"
-primary_region = "sin"
+primary_region = "sjc"   # SJC 圣何塞
 
 # 方式 A：直接从仓库 Dockerfile 构建
 [build]

@@ -1,4 +1,4 @@
-# Stepout on Fly.io — 1x shared CPU (cpus=1), 256MB RAM, LAX
+# Stepout on Fly.io — 1x shared CPU (cpus=1), 256MB RAM, SJC
 app = "stepout"
 primary_region = "sjc"
 

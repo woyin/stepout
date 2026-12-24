@@ -364,7 +364,7 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 
 # 2. 首次创建或复用已有 App（以仓库中的 fly.toml / Dockerfile 为准）
 fly launch --no-deploy            # 或复用现有 App：fly apps create / fly config validate
-fly volumes create data --size 1 --region <region>   # 挂载到 /data，供 CACHE_DIR 与 MANAGER_DATA_DIR 使用
+fly volumes create stepout_data --size 1 --region sjc   # SJC 圣何塞；挂载到 /data，供 CACHE_DIR 与 MANAGER_DATA_DIR 使用
 
 # 3. 注入密钥
 fly secrets set SUBSTORE_BACKEND_KEY=... MANAGER_BACKEND_KEY=... GIST_TOKEN=...

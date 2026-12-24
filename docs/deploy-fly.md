@@ -13,7 +13,7 @@
 
 ## 2. 准备配置文件
 
-复制模板并按需修改 `app` 名称、区域和域名：
+复制模板并按需修改 `app` 名称和域名（区域保持 `sjc`，即 SJC 圣何塞）：
 
 ```bash
 cp fly.toml.example fly.toml
@@ -34,11 +34,11 @@ cp fly.toml.example fly.toml
 fly auth login
 ```
 
-2. 创建应用（以新加坡区域 `sin` 为例）与 1 GB 数据卷：
+2. 创建应用（区域 `sjc`，即 SJC 圣何塞）与 1 GB 数据卷：
 
 ```bash
 fly apps create stepout
-fly volumes create stepout_data --region sin --size 1 --app stepout
+fly volumes create stepout_data --region sjc --size 1 --app stepout
 ```
 
 3. 生成并注入必需的随机密钥（32–128 位 URL 安全字符，切勿提交到仓库）：
