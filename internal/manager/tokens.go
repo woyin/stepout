@@ -8,13 +8,14 @@ import (
 
 // grantInput 兼容原版 payload/options 和工作台的扁平签发请求。
 type grantInput struct {
-	Type    string                              `json:"type"`
-	Name    string                              `json:"name"`
-	Count   int                                 `json:"count"`
-	Token   string                              `json:"token"`
-	Exp     int64                               `json:"exp"`
-	Payload *struct{ Type, Name, Token string } `json:"payload"`
-	Options struct {
+	Type       string                              `json:"type"`
+	Name       string                              `json:"name"`
+	Count      int                                 `json:"count"`
+	Token      string                              `json:"token"`
+	Exp        int64                               `json:"exp"`
+	DeviceName string                              `json:"deviceName"`
+	Payload    *struct{ Type, Name, Token string } `json:"payload"`
+	Options    struct {
 		Mode, ExpiresIn, Token string
 		Count, UsedCount       int
 		Exp                    int64
@@ -25,7 +26,7 @@ type grantInput struct {
 
 // grant 转换毫秒时间戳，未知过期选项拒绝签发，防止意外永久授权。
 func (in grantInput) grant() (grants.Grant, error) {
-	g := grants.Grant{Kind: in.Type, Name: in.Name, Count: in.Count, Token: in.Token, Expires: in.Exp / 1000}
+	g := grants.Grant{Kind: in.Type, Name: in.Name, Count: in.Count, Token: in.Token, Expires: in.Exp / 1000, DeviceName: in.DeviceName}
 	if in.Payload != nil {
 		g.Kind = in.Payload.Type
 		g.Name = in.Payload.Name
@@ -101,12 +102,38 @@ func durationGrant(g *grants.Grant, unit string, value float64) error {
 
 // tokenAPI 列表不返回明文，签发响应仅交付一次。
 func (h *Handler) tokenAPI(w http.ResponseWriter, r *http.Request, p []string) {
+	if len(p) == 0 {
+		h.subStoreMethod(w)
+		return
+	}
+	switch p[0] {
+	case "tokens":
+		h.tokenCollectionAPI(w, r, p)
+	case "token":
+		h.tokenSingleAPI(w, r, p)
+	default:
+		h.subStoreMethod(w)
+	}
+}
+
+// tokenCollectionAPI 处理令牌列表与按 ID 撤销。
+func (h *Handler) tokenCollectionAPI(w http.ResponseWriter, r *http.Request, p []string) {
 	switch {
-	case len(p) == 1 && p[0] == "tokens" && r.Method == "GET":
+	case len(p) == 1 && r.Method == "GET":
 		h.subStoreSuccess(w, 200, h.grants.List())
-	case len(p) == 1 && p[0] == "token" && r.Method == "POST":
+	case len(p) == 2 && r.Method == "DELETE":
+		h.groupResponse(w, h.grants.RevokeByID(p[1]), 200, nil)
+	default:
+		h.subStoreMethod(w)
+	}
+}
+
+// tokenSingleAPI 处理令牌签发与按明文令牌撤销。
+func (h *Handler) tokenSingleAPI(w http.ResponseWriter, r *http.Request, p []string) {
+	switch {
+	case len(p) == 1 && r.Method == "POST":
 		h.sign(w, r)
-	case len(p) == 2 && p[0] == "token" && r.Method == "DELETE":
+	case len(p) == 2 && r.Method == "DELETE":
 		h.groupResponse(w, h.grants.Revoke(p[1]), 200, nil)
 	default:
 		h.subStoreMethod(w)
@@ -125,7 +152,7 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	issued, err := h.grants.Issue(g)
-	h.groupResponse(w, err, 200, map[string]string{"token": issued.Token})
+	h.groupResponse(w, err, 200, map[string]string{"token": issued.Token, "id": issued.ID})
 }
 
 // namedShare 仅分发命名分享，保留旧的 ID 分享入口。每次访问均核销，包括缓存命中。
@@ -139,13 +166,16 @@ func (h *Handler) namedShare(w http.ResponseWriter, r *http.Request, raw []strin
 	}
 	p, err := escapedSubStoreParts(r, 2)
 	if err != nil || len(p) < 1 || len(p) > 2 || r.Method != "GET" {
+		h.accessLog.record(false, "", "")
 		http.NotFound(w, r)
 		return true
 	}
 	if !h.grants.Consume(kind, p[0], r.URL.Query().Get("token")) {
+		h.accessLog.record(false, "", "")
 		http.NotFound(w, r)
 		return true
 	}
+	h.accessLog.record(true, kind, p[0])
 	h.serveGrant(w, r, kind, p)
 	return true
 }

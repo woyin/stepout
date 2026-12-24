@@ -30,23 +30,43 @@ type Rename struct {
 	Replacement string `json:"replacement"`
 }
 type Options struct {
-	Include     string   `json:"include,omitempty"`
-	Exclude     string   `json:"exclude,omitempty"`
-	Rename      []Rename `json:"rename,omitempty"`
-	Deduplicate bool     `json:"deduplicate,omitempty"`
-	Sort        bool     `json:"sort,omitempty"`
+	Include      string   `json:"include,omitempty"`
+	Exclude      string   `json:"exclude,omitempty"`
+	Rename       []Rename `json:"rename,omitempty"`
+	Deduplicate  bool     `json:"deduplicate,omitempty"`
+	Sort         bool     `json:"sort,omitempty"`
+	NameTemplate string   `json:"nameTemplate,omitempty"`
 }
 
+// Validate 校验处理选项中的正则、重命名与命名模板约束。
 func (o Options) Validate() error {
-	if len(o.Rename) > 32 {
+	if err := validateRenameOps(o.Rename); err != nil {
+		return err
+	}
+	if err := validatePatterns(o.Include, o.Exclude, o.Rename); err != nil {
+		return err
+	}
+	return validateNameTemplate(o.NameTemplate)
+}
+
+// validateRenameOps 校验重命名操作数量与替换文本长度。
+func validateRenameOps(renames []Rename) error {
+	if len(renames) > 32 {
 		return errors.New("too many rename operations")
 	}
-	patterns := []string{o.Include, o.Exclude}
-	for _, r := range o.Rename {
-		patterns = append(patterns, r.Pattern)
+	for _, r := range renames {
 		if len(r.Replacement) > 1024 {
 			return errors.New("rename replacement too long")
 		}
+	}
+	return nil
+}
+
+// validatePatterns 校验过滤与重命名正则表达式。
+func validatePatterns(include, exclude string, renames []Rename) error {
+	patterns := []string{include, exclude}
+	for _, r := range renames {
+		patterns = append(patterns, r.Pattern)
 	}
 	for _, p := range patterns {
 		if len(p) > 1024 {
@@ -58,54 +78,94 @@ func (o Options) Validate() error {
 	}
 	return nil
 }
+
+// processMatchers 保存已编译的过滤与重命名正则表达式。
+type processMatchers struct {
+	include *regexp.Regexp
+	exclude *regexp.Regexp
+	renames []*regexp.Regexp
+}
+
+// compileMatchers 编译已通过校验的过滤与重命名表达式。
+func compileMatchers(o Options) processMatchers {
+	var m processMatchers
+	if o.Include != "" {
+		m.include = regexp.MustCompile(o.Include)
+	}
+	if o.Exclude != "" {
+		m.exclude = regexp.MustCompile(o.Exclude)
+	}
+	m.renames = make([]*regexp.Regexp, len(o.Rename))
+	for i, r := range o.Rename {
+		m.renames[i] = regexp.MustCompile(r.Pattern)
+	}
+	return m
+}
+
+// keepNodeName 判断节点名称是否通过包含与排除过滤。
+func keepNodeName(name string, m processMatchers) bool {
+	if m.include != nil && !m.include.MatchString(name) {
+		return false
+	}
+	return m.exclude == nil || !m.exclude.MatchString(name)
+}
+
+// cloneNode 复制节点映射，避免处理过程修改调用方原始数据。
+func cloneNode(node Node) Node {
+	n := Node{}
+	for k, v := range node {
+		n[k] = v
+	}
+	return n
+}
+
+// applyRenames 按顺序应用节点名称替换规则。
+func applyRenames(name string, renames []Rename, compiled []*regexp.Regexp) string {
+	for i, r := range renames {
+		name = compiled[i].ReplaceAllString(name, r.Replacement)
+	}
+	return name
+}
+
+// connectionIdentity 生成忽略展示名的完整连接身份，用于去重比较。
+func connectionIdentity(n Node) string {
+	identity := Node{}
+	for k, v := range n {
+		if k != "name" {
+			identity[k] = v
+		}
+	}
+	b, _ := json.Marshal(identity)
+	return string(b)
+}
+
 func Process(nodes []Node, o Options) ([]Node, error) {
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
-	var include, exclude *regexp.Regexp
-	if o.Include != "" {
-		include = regexp.MustCompile(o.Include)
-	}
-	if o.Exclude != "" {
-		exclude = regexp.MustCompile(o.Exclude)
-	}
-	renames := make([]*regexp.Regexp, len(o.Rename))
-	for i, r := range o.Rename {
-		renames[i] = regexp.MustCompile(r.Pattern)
-	}
+	matchers := compileMatchers(o)
 	out := []Node{}
 	seen := map[string]bool{}
 	for _, node := range nodes {
 		name := text(node["name"])
-		if include != nil && !include.MatchString(name) || exclude != nil && exclude.MatchString(name) {
+		if !keepNodeName(name, matchers) {
 			continue
 		}
-		n := Node{}
-		for k, v := range node {
-			n[k] = v
-		}
-		for i, r := range o.Rename {
-			name = renames[i].ReplaceAllString(name, r.Replacement)
-		}
-		n["name"] = name
+		n := cloneNode(node)
+		n["name"] = applyRenames(name, o.Rename, matchers.renames)
 		if o.Deduplicate {
-			identity := Node{}
-			for k, v := range n {
-				if k != "name" {
-					identity[k] = v
-				}
-			}
-			b, _ := json.Marshal(identity)
-			if seen[string(b)] {
+			identity := connectionIdentity(n)
+			if seen[identity] {
 				continue
 			}
-			seen[string(b)] = true
+			seen[identity] = true
 		}
 		if err := validate(n); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
 	}
+	out = applyNameTemplate(out, o.NameTemplate)
 	if o.Sort {
 		sort.SliceStable(out, func(i, j int) bool { return text(out[i]["name"]) < text(out[j]["name"]) })
 	}

@@ -105,6 +105,15 @@ func (s *Server) privateAPI(w http.ResponseWriter, r *http.Request) {
 	if s.handleAuthRoute(w, r) {
 		return
 	}
+	if s.handlePasskeyPublic(w, r) {
+		return
+	}
+	if s.handleHealthReport(w, r) {
+		return
+	}
+	if s.rejectAmbiguousHealthAdmin(w, r) {
+		return
+	}
 	if s.authenticatePrivate(w, r) {
 		return
 	}
@@ -113,13 +122,27 @@ func (s *Server) privateAPI(w http.ResponseWriter, r *http.Request) {
 
 // handleMainPrivate 处理主管理员的子站命名空间路由与空间配置接口。
 func (s *Server) handleMainPrivate(w http.ResponseWriter, r *http.Request) bool {
+	if isPasskeyPath(r.URL.Path) {
+		if r.Header.Get("X-Stepout-Space") != "" {
+			http.NotFound(w, r)
+			return true
+		}
+		s.handlePasskeyAdmin(w, r)
+		return true
+	}
 	if r.Header.Get("X-Stepout-Space") == "substore" {
 		_, _, secondary := s.spaceSnapshot()
 		if secondary == nil {
 			http.NotFound(w, r)
 			return true
 		}
+		if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
+			return true
+		}
 		secondary.Studio(w, r)
+		return true
+	}
+	if s.handleScopedAdmin(w, r, sessionRoleMain) {
 		return true
 	}
 	if s.handleSpaces(w, r) {

@@ -212,6 +212,9 @@ func TestSessionReuseAfterRestartAndRotation(t *testing.T) {
 	s.Shutdown(context.Background())
 
 	cfg2 := managerConfig(t)
+	cfg2.ManagerDataDir = cfg.ManagerDataDir
+	cfg2.CacheDir = cfg.CacheDir
+	cfg2.ManagerBackendKey = cfg.ManagerBackendKey
 	s2 := openApp(t, cfg2)
 	if got := sessionGet(t, s2, "/api/v1/spaces", "", mainCookie); got.Code != 200 {
 		t.Fatalf("main cookie after restart status=%d", got.Code)

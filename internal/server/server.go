@@ -46,8 +46,12 @@ type Server struct {
 	flight       *singleflight // 合并相同缓存 key 的并发转换，防缓存击穿
 	// 复用的解析器：httpclient.Client 构造后 headers map 只读，
 	// 可被多个 goroutine 并发安全使用，避免每请求创建新的 http.Client（含 Transport、连接池）。
-	rewriteParser *rewrite.Parser
-	ruleParser    *rule.Parser
+	rewriteParser     *rewrite.Parser
+	ruleParser        *rule.Parser
+	sessions          *sessionStore
+	apiTokens         *scopedTokenStore
+	passkeys          *passkeyStore
+	passkeyChallenges *passkeyChallenges
 }
 
 // New 创建服务实例。
@@ -60,17 +64,21 @@ func New(cfg *config.Config) *Server {
 		log.Printf("磁盘缓存不可用，规则转换将拒绝使用全内存回退: %v", err)
 	}
 	s := &Server{
-		router:        r,
-		cfg:           cfg,
-		cache:         diskCache,
-		conversions:   make(chan struct{}, cfg.ConversionConcurrency()),
-		cacheStop:     make(chan struct{}),
-		cacheDone:     make(chan struct{}),
-		metrics:       metrics.New(),
-		flight:        newSingleflight(),
-		refreshLimit:  newRefreshLimiter(cfg.RefreshCooldownSeconds, cfg.RefreshMaxPerMinute),
-		rewriteParser: rewriteParser,
-		ruleParser:    ruleParser,
+		router:            r,
+		cfg:               cfg,
+		cache:             diskCache,
+		conversions:       make(chan struct{}, cfg.ConversionConcurrency()),
+		cacheStop:         make(chan struct{}),
+		cacheDone:         make(chan struct{}),
+		metrics:           metrics.New(),
+		flight:            newSingleflight(),
+		refreshLimit:      newRefreshLimiter(cfg.RefreshCooldownSeconds, cfg.RefreshMaxPerMinute),
+		rewriteParser:     rewriteParser,
+		ruleParser:        ruleParser,
+		sessions:          newSessionStore(cfg),
+		apiTokens:         newScopedTokenStore(cfg),
+		passkeys:          newPasskeyStore(cfg),
+		passkeyChallenges: newPasskeyChallenges(),
 	}
 	// 注入 metrics 到 parser，使其 fetch 失败时能递增计数器。
 	rewriteParser.SetMetrics(s.metrics)

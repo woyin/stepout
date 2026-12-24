@@ -16,8 +16,9 @@ import (
 
 type ConditionalFetchFunc func(context.Context, string, map[string]string, io.Writer) (int, http.Header, error)
 type sourceFlight struct {
-	done chan struct{}
-	err  error
+	done   chan struct{}
+	forced bool
+	err    error
 }
 type refreshSourceKey struct{}
 
@@ -55,20 +56,18 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 	defer func() { h.stats.observe("fetch", time.Since(started)) }()
 	key := sourceKey(source, headers)
 	force, _ := ctx.Value(refreshSourceKey{}).(time.Time)
-	if rd, ok := h.cfg.Cache.Get(key); ok {
-		checked, _ := time.Parse(time.RFC3339Nano, rd.Headers["Validated-At"])
-		if force.IsZero() || !checked.Before(force) {
-			h.stats.sourceHits.Add(1)
-			defer closeBody(rd)
-			return copyBody(&budgetWriter{dst: dst, left: h.cfg.SourceMaxBytes}, rd)
-		}
-		closeBody(rd)
+	guard, guarded := sourceGuardFromContext(ctx)
+	if guarded {
+		guard = h.bindSourceGuard(guard)
+	}
+	if hit, cerr := h.fetchCached(ctx, key, source, headers, force, guard, guarded, dst); hit {
+		return cerr
 	}
 	h.sourceMu.Lock()
 	if until := h.sourceFailures[key]; force.IsZero() && time.Now().Before(until) {
 		h.sourceMu.Unlock()
 		h.stats.sourceCooldownHits.Add(1)
-		return errSourceCoolingDown
+		return h.guardOrError(ctx, guard, guarded, source, headers, dst, errSourceCoolingDown)
 	}
 	if h.cfg.Cache == nil {
 		h.sourceMu.Unlock()
@@ -79,23 +78,9 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 		return err
 	}
 	if done := h.sourceFlights[key]; done != nil {
-		h.sourceMu.Unlock()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-done.done:
-		}
-		if done.err != nil {
-			return done.err
-		}
-		if rd, ok := h.cfg.Cache.Get(key); ok {
-			defer closeBody(rd)
-			h.stats.sourceHits.Add(1)
-			return copyBody(&budgetWriter{dst: dst, left: h.cfg.SourceMaxBytes}, rd)
-		}
-		return errors.New("source refresh failed")
+		return h.waitSourceFlight(ctx, done, key, source, headers, force, guard, guarded, dst)
 	}
-	done := &sourceFlight{done: make(chan struct{})}
+	done := &sourceFlight{done: make(chan struct{}), forced: !force.IsZero()}
 	h.sourceFlights[key] = done
 	h.sourceMu.Unlock()
 	defer func() {
@@ -107,32 +92,14 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 		h.sourceMu.Unlock()
 	}()
 	// A completed flight may have published between the initial lookup and locking.
-	if rd, ok := h.cfg.Cache.Get(key); ok {
-		checked, _ := time.Parse(time.RFC3339Nano, rd.Headers["Validated-At"])
-		if force.IsZero() || !checked.Before(force) {
-			defer closeBody(rd)
-			return copyBody(&budgetWriter{dst: dst, left: h.cfg.SourceMaxBytes}, rd)
-		}
-		closeBody(rd)
+	if hit, cerr := h.fetchCached(ctx, key, source, headers, force, guard, guarded, dst); hit {
+		return cerr
 	}
 	old, hasOld := h.cfg.Cache.GetRetained(key)
 	if hasOld {
 		defer closeBody(old)
 	}
-	requestHeaders := map[string]string{}
-	for k, v := range headers {
-		if !strings.EqualFold(k, "If-None-Match") && !strings.EqualFold(k, "If-Modified-Since") {
-			requestHeaders[k] = v
-		}
-	}
-	if hasOld {
-		if v := old.Headers["ETag"]; v != "" {
-			requestHeaders["If-None-Match"] = v
-		}
-		if v := old.Headers["Last-Modified"]; v != "" {
-			requestHeaders["If-Modified-Since"] = v
-		}
-	}
+	requestHeaders := sourceRequestHeaders(headers, old, hasOld)
 	ws, err := h.cfg.Cache.Workspace(key)
 	if err != nil {
 		return err
@@ -154,20 +121,29 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 	if err != nil {
 		h.stats.fetchErrors.Add(1)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return h.guardOrError(ctx, guard, guarded, source, headers, dst, ctx.Err())
 		}
 		if errors.Is(err, cache.ErrCapacity) || errors.Is(err, cache.ErrUnavailable) {
 			return err
+		}
+		if errors.Is(err, errSourceDataLimit) {
+			return h.guardOrError(ctx, guard, guarded, source, headers, dst, errors.New("remote source failed or exceeded size limit"))
 		}
 		return errors.New("remote source failed or exceeded size limit")
 	}
 	metadata := map[string]string{"Validated-At": time.Now().UTC().Format(time.RFC3339Nano)}
 	var rd types.ResponseData
+	guardNodes := 0
 	switch status {
 	case http.StatusNotModified:
 		if !hasOld {
-			return errors.New("source returned 304 without cached content")
+			return h.guardOrError(ctx, guard, guarded, source, headers, dst, errors.New("source returned 304 without cached content"))
 		}
+		handled, nodes, err := h.checkGuardedUpdate(ctx, guard, guarded, source, headers, dst, old, "")
+		if handled || err != nil {
+			return err
+		}
+		guardNodes = nodes
 		h.stats.notModified.Add(1)
 		rd = old
 		for _, k := range []string{"ETag", "Last-Modified", "Subscription-Userinfo"} {
@@ -175,9 +151,14 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 		}
 	case http.StatusOK:
 		rd = types.ResponseData{Status: 200, File: types.NewFileBody(f.File, 0, f.Size(), nil)}
+		handled, nodes, err := h.checkGuardedUpdate(ctx, guard, guarded, source, headers, dst, rd, responseHeaders.Get("Content-Type"))
+		if handled || err != nil {
+			return err
+		}
+		guardNodes = nodes
 	default:
 		h.stats.fetchErrors.Add(1)
-		return errors.New("source HTTP failure: " + strconv.Itoa(status))
+		return h.guardOrError(ctx, guard, guarded, source, headers, dst, errors.New("source HTTP failure: "+strconv.Itoa(status)))
 	}
 	for _, k := range []string{"ETag", "Last-Modified", "Subscription-Userinfo"} {
 		if v := responseHeaders.Get(k); len(v) <= 4096 && v != "" {
@@ -188,6 +169,12 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 	if err := h.cfg.Cache.SetLifetime(key, rd, h.cfg.CacheTTL, h.cfg.StaleTTL); err != nil {
 		return err
 	}
+	if guarded {
+		if err := h.saveGuard(guard, source, headers, rd, guardNodes); err != nil {
+			return err
+		}
+	}
+	recordSourceValidation(ctx, rd.Headers)
 	fresh, ok := h.cfg.Cache.Get(key)
 	if !ok {
 		return cache.ErrUnavailable
@@ -196,7 +183,16 @@ func (h *Handler) fetch(ctx context.Context, source string, headers map[string]s
 	return copyBody(&budgetWriter{dst: dst, left: h.cfg.SourceMaxBytes}, fresh)
 }
 
+// finishSourceFlight 在共享源请求完成后优先复用新缓存或该资源的最后有效数据。
+func (h *Handler) finishSourceFlight(ctx context.Context, key, source string, headers map[string]string, force time.Time, guard sourceGuardConfig, guarded bool, dst io.Writer) error {
+	if hit, err := h.fetchCached(ctx, key, source, headers, force, guard, guarded, dst); hit {
+		return err
+	}
+	return h.guardOrError(ctx, guard, guarded, source, headers, dst, errors.New("source refresh failed"))
+}
+
 var errSourceCoolingDown = errors.New("remote source is cooling down after a failure")
+var errSourceDataLimit = errors.New("source data limit exceeded")
 
 // Caller holds sourceMu. Only upstream failures cool down; local disk and cancellation do not.
 func (h *Handler) recordSourceResult(key string, err error) {

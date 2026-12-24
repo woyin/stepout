@@ -48,32 +48,50 @@ func signSessionToken(secret, role string, exp int64) string {
 
 // parseSessionToken 解析并校验 Cookie 令牌的结构、角色与过期时间。
 func parseSessionToken(token string, now time.Time) (string, string, []byte, bool) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 2 {
+	payload, sig, ok := decodeSessionTokenParts(token)
+	if !ok {
 		return "", "", nil, false
 	}
-	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return "", "", nil, false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || len(sig) != sha256.Size {
-		return "", "", nil, false
-	}
-	payload := string(rawPayload)
-	fields := strings.Split(payload, "|")
-	if len(fields) != 2 {
-		return "", "", nil, false
-	}
-	role := fields[0]
-	if role != sessionRoleMain && role != sessionRoleSubstore {
-		return "", "", nil, false
-	}
-	exp, err := strconv.ParseInt(fields[1], 10, 64)
-	if err != nil || exp <= now.Unix() {
+	role, ok := parseSessionClaims(payload, now)
+	if !ok {
 		return "", "", nil, false
 	}
 	return role, payload, sig, true
+}
+
+// decodeSessionTokenParts 严格解码令牌载荷与签名并校验签名长度。
+func decodeSessionTokenParts(token string) (string, []byte, bool) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 2 {
+		return "", nil, false
+	}
+	strict := base64.RawURLEncoding.Strict()
+	rawPayload, err := strict.DecodeString(parts[0])
+	if err != nil {
+		return "", nil, false
+	}
+	sig, err := strict.DecodeString(parts[1])
+	if err != nil || (len(sig) != sha256.Size && len(sig) != sessionIDBytes+sessionMACBytes) {
+		return "", nil, false
+	}
+	return string(rawPayload), sig, true
+}
+
+// parseSessionClaims 校验令牌载荷中的角色与过期时间。
+func parseSessionClaims(payload string, now time.Time) (string, bool) {
+	fields := strings.Split(payload, "|")
+	if len(fields) != 2 {
+		return "", false
+	}
+	role := fields[0]
+	if role != sessionRoleMain && role != sessionRoleSubstore {
+		return "", false
+	}
+	exp, err := strconv.ParseInt(fields[1], 10, 64)
+	if err != nil || exp <= now.Unix() {
+		return "", false
+	}
+	return role, true
 }
 
 // verifySessionSignature 以常量时间比较载荷签名，拒绝篡改令牌。
@@ -138,7 +156,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	s.setSessionCookie(w, r, role, in.Remember)
+	if err := s.setSessionCookie(w, r, role, in.Remember); err != nil {
+		writeSessionUnavailable(w)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "role": role})
@@ -161,35 +182,45 @@ func (s *Server) loginRole(key string) string {
 	return ""
 }
 
-// handleLogout 清除会话 Cookie 并返回无内容响应。
+// handleLogout 撤销服务端会话、清除 Cookie 并返回无内容响应。
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	cookie := &http.Cookie{
-		Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: requestIsHTTPS(r),
+	if !sameOriginRequest(r) {
+		http.Error(w, "cross-origin request rejected", http.StatusForbidden)
+		return
 	}
-	http.SetCookie(w, cookie)
+	if err := s.revokeSessionFromRequest(r); err != nil {
+		writeSessionUnavailable(w)
+		return
+	}
+	clearSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setSessionCookie 按 remember 设置会话级或 30 天持久化 Cookie。
-func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, role string, remember bool) {
+// setSessionCookie 创建服务端会话并按 remember 设置会话级或 30 天持久化 Cookie。
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, role string, remember bool) error {
 	secret := s.sessionSecretForRole(role)
 	if secret == "" {
-		return
+		return nil
 	}
-	exp := time.Now().Add(sessionTTL).Unix()
+	now := time.Now()
+	exp := now.Add(sessionTTL).Unix()
+	rawID, err := s.sessions.create(role, exp, r.UserAgent(), now)
+	if err != nil {
+		return err
+	}
 	cookie := &http.Cookie{
-		Name: sessionCookieName, Value: signSessionToken(secret, role, exp),
+		Name: sessionCookieName, Value: signDeviceSessionToken(secret, role, rawID, exp),
 		Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: requestIsHTTPS(r),
 	}
 	if remember {
 		cookie.MaxAge = sessionRememberAge
 	}
 	http.SetCookie(w, cookie)
+	return nil
 }
 
 // sessionSecretForRole 返回角色对应的当前后端密钥，轮换后旧会话自然失效。
@@ -207,21 +238,10 @@ func (s *Server) sessionSecretForRole(role string) string {
 	return ""
 }
 
-// validateSessionCookie 校验会话 Cookie 的角色、签名与过期时间。
+// validateSessionCookie 校验会话 Cookie 并返回角色与当前会话摘要。
 func (s *Server) validateSessionCookie(r *http.Request) (string, bool) {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil || cookie.Value == "" {
-		return "", false
-	}
-	role, payload, sig, ok := parseSessionToken(cookie.Value, time.Now())
-	if !ok {
-		return "", false
-	}
-	secret := s.sessionSecretForRole(role)
-	if secret == "" || !verifySessionSignature(secret, payload, sig) {
-		return "", false
-	}
-	return role, true
+	role, _, ok := s.validateSessionAuth(r)
+	return role, ok
 }
 
 // bearerToken 从 Authorization 头提取非空 Bearer 令牌。
@@ -238,16 +258,25 @@ func (s *Server) authenticatePrivate(w http.ResponseWriter, r *http.Request) boo
 	if token, ok := bearerToken(r); ok {
 		return s.authorizeToken(w, r, token)
 	}
-	role, ok := s.validateSessionCookie(r)
+	role, currentID, ok := s.validateSessionAuth(r)
 	if !ok {
 		return false
+	}
+	if s.handleSessionRoute(w, r, role, currentID) {
+		return true
 	}
 	return s.dispatchPrivate(w, r, role)
 }
 
 // authorizeToken 用常量时间比较 Bearer 令牌并分发对应管理处理器。
 func (s *Server) authorizeToken(w http.ResponseWriter, r *http.Request, token string) bool {
+	if s.rejectNonMainPasskeyToken(w, r, token) {
+		return true
+	}
 	if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.ManagerBackendKey)) == 1 {
+		if s.handleSessionRoute(w, r, sessionRoleMain, "") {
+			return true
+		}
 		if s.handleMainPrivate(w, r) {
 			return true
 		}
@@ -255,14 +284,36 @@ func (s *Server) authorizeToken(w http.ResponseWriter, r *http.Request, token st
 	key, _, secondary := s.spaceSnapshot()
 	if secondary != nil && key != "" &&
 		subtle.ConstantTimeCompare([]byte(token), []byte(key)) == 1 {
+		if s.handleSessionRoute(w, r, sessionRoleSubstore, "") {
+			return true
+		}
+		if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
+			return true
+		}
 		secondary.Studio(w, r)
 		return true
 	}
-	return false
+	return s.authorizeScopedToken(w, r, token)
+}
+
+// rejectNonMainPasskeyToken 拒绝非主管理密钥对 Passkey 路由的访问。
+func (s *Server) rejectNonMainPasskeyToken(w http.ResponseWriter, r *http.Request, token string) bool {
+	if !isPasskeyPath(r.URL.Path) {
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.ManagerBackendKey)) == 1 {
+		return false
+	}
+	http.Error(w, "forbidden", http.StatusForbidden)
+	return true
 }
 
 // dispatchPrivate 按会话角色分发主管理员或子空间处理器。
 func (s *Server) dispatchPrivate(w http.ResponseWriter, r *http.Request, role string) bool {
+	if isPasskeyPath(r.URL.Path) && role != sessionRoleMain {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return true
+	}
 	if role == sessionRoleMain {
 		return s.handleMainPrivate(w, r)
 	}
@@ -272,6 +323,9 @@ func (s *Server) dispatchPrivate(w http.ResponseWriter, r *http.Request, role st
 	_, _, secondary := s.spaceSnapshot()
 	if secondary == nil {
 		http.NotFound(w, r)
+		return true
+	}
+	if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
 		return true
 	}
 	secondary.Studio(w, r)

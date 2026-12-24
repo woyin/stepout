@@ -108,6 +108,9 @@ func (h *Handler) Start() {
 	h.bgCancel = cancel
 	done := make(chan struct{})
 	h.bgDone = done
+	notifyDone := make(chan struct{})
+	h.notifyDone = notifyDone
+	go h.notifyLoop(ctx, notifyDone)
 	go func() {
 		defer func() { h.jobs.Wait(); close(done) }()
 		for {
@@ -135,7 +138,7 @@ func (h *Handler) Start() {
 }
 func (h *Handler) Stop(ctx context.Context) error {
 	h.bgMu.Lock()
-	done, cancel := h.bgDone, h.bgCancel
+	done, cancel, notifyDone := h.bgDone, h.bgCancel, h.notifyDone
 	h.bgMu.Unlock()
 	if done == nil {
 		return nil
@@ -143,6 +146,7 @@ func (h *Handler) Stop(ctx context.Context) error {
 	cancel()
 	select {
 	case <-done:
+		<-notifyDone
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -267,7 +271,9 @@ func (h *Handler) runScheduled(ctx context.Context, job *scheduledJob, key strin
 		completed = now
 	}
 	h.current(r, func() {
+		var before, after int
 		if e := h.runtime.update(r, func(s *ResourceStatus) {
+			before = s.Failures
 			delay := interval(r)
 			if err != nil {
 				s.Failures = min(6, s.Failures+1)
@@ -278,10 +284,13 @@ func (h *Handler) runScheduled(ctx context.Context, job *scheduledJob, key strin
 				s.Error = ""
 				s.LastSuccess = completed
 			}
+			after = s.Failures
 			s.NextRun = completed.Add(delay + jitter(r, delay))
 		}); e != nil {
 			log.Print("manager schedule persistence failed")
 		}
+		h.notifyRefreshOutcome(r, before, after)
+		h.notifyFlowAlerts(r, err)
 	})
 }
 func (h *Handler) refreshResource(ctx context.Context, r Record) error {

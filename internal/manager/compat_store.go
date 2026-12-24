@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Replacing an original API collection is one transaction, including removals.
@@ -97,12 +98,104 @@ func (s *Store) subStoreReplace(kind string, docs []subStoreDocument) error {
 		}
 		index[r.ID] = metadataFor(r)
 	}
+	if err = s.publishReplaceLocked(stage, index, records, &committed); err != nil {
+		return err
+	}
+	return nil
+}
+
+// replaceHistoryEntry 记录一次批量替换中单个资源的新旧版本号。
+type replaceHistoryEntry struct {
+	id       string
+	current  string
+	replaced string
+}
+
+// replaceHistory 汇总批量替换暂存的版本文件，提交失败时可整体回滚。
+type replaceHistory struct {
+	entries []replaceHistoryEntry
+	staged  []stagedVersion
+}
+
+// publishReplaceLocked 暂存历史版本后执行安全备份与原子提交，失败时回滚历史文件。
+func (s *Store) publishReplaceLocked(stage string, index map[string]resourceMeta, records []Record, committed *bool) error {
+	history, err := s.stageReplaceHistoryLocked(records)
+	if err != nil {
+		return err
+	}
 	if _, err = s.snapshotLocked(); err != nil {
+		s.removeStagedVersionsLocked(history.staged)
 		return errors.New("cannot create safety backup; replacement cancelled")
 	}
 	if err = s.commitGenerationLocked(stage, index); err != nil {
+		s.removeStagedVersionsLocked(history.staged)
 		return err
 	}
-	committed = true
+	*committed = true
+	s.finishReplaceHistoryLocked(history)
+	s.pruneOrphanHistoryLocked()
 	return nil
+}
+
+// stageReplaceHistoryLocked 为批量替换中的新增和配置变化资源暂存版本历史。
+func (s *Store) stageReplaceHistoryLocked(records []Record) (*replaceHistory, error) {
+	history := &replaceHistory{}
+	for _, r := range records {
+		if err := s.stageReplaceRecordHistoryLocked(r, history); err != nil {
+			s.removeStagedVersionsLocked(history.staged)
+			return nil, err
+		}
+	}
+	return history, nil
+}
+
+// stageReplaceRecordHistoryLocked 按配置差异为单条记录补写旧快照并写入新快照。
+func (s *Store) stageReplaceRecordHistoryLocked(r Record, history *replaceHistory) error {
+	old, err := s.get(r.ID)
+	if errors.Is(err, ErrNotFound) {
+		version, writeErr := s.stageRecordVersionLocked(r, time.Now().UTC())
+		if writeErr != nil {
+			return writeErr
+		}
+		history.staged = append(history.staged, stagedVersion{r.ID, version})
+		history.entries = append(history.entries, replaceHistoryEntry{id: r.ID, current: version})
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if configDigest(old) == configDigest(r) {
+		return nil
+	}
+	now := time.Now().UTC()
+	replaced, created, err := s.ensureBaselineVersionLocked(old, now)
+	if err != nil {
+		return err
+	}
+	if created != "" {
+		history.staged = append(history.staged, stagedVersion{r.ID, created})
+	}
+	version, err := s.stageRecordVersionLocked(r, now)
+	if err != nil {
+		return err
+	}
+	history.staged = append(history.staged, stagedVersion{r.ID, version})
+	history.entries = append(history.entries, replaceHistoryEntry{id: r.ID, current: version, replaced: replaced})
+	return nil
+}
+
+// finishReplaceHistoryLocked 在批量替换成功后按原数量约定清理历史并保护新旧快照。
+func (s *Store) finishReplaceHistoryLocked(history *replaceHistory) {
+	if len(history.entries) == 0 {
+		return
+	}
+	protected := map[string]map[string]bool{}
+	for _, entry := range history.entries {
+		versions := map[string]bool{entry.current: true}
+		if entry.replaced != "" {
+			versions[entry.replaced] = true
+		}
+		protected[entry.id] = versions
+	}
+	s.pruneVersionsProtectedLocked(protected)
 }

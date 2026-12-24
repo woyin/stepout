@@ -36,6 +36,9 @@
         <p id="authError" class="form-error" role="alert" hidden></p>
         <button id="authSubmit" class="btn primary btn-block" type="submit">进入工作台</button>
       </form>
+      <div class="auth-divider" role="separator"><span>或使用通行密钥</span></div>
+      <button id="passkeyLoginBtn" class="btn ghost btn-block" type="button">使用通行密钥登录</button>
+      <p id="passkeyLoginHint" class="field-hint">通行密钥需先在主空间「我的与系统」注册；浏览器不支持 WebAuthn 时请保留管理密钥登录。</p>
       <ul class="auth-points">
         <li>勾选「保持登录 30 天」后，会话 Cookie 由服务端以 HttpOnly 安全方式下发，刷新页面或重启浏览器 30 天内无需重复输入密钥。</li>
         <li>未勾选时仅在当前浏览器会话内有效，关闭浏览器后自动失效；点击退出立即清除会话 Cookie。</li>
@@ -74,7 +77,10 @@
     <div class="workspace">
       <aside class="sidebar" aria-label="主导航">
         <nav class="kind-nav" id="kindNav">
-          <button class="kind-tab active" type="button" data-view="subscriptions" aria-pressed="true">
+          <button class="kind-tab active" type="button" data-view="overview" aria-pressed="true">
+            <span class="kind-name">首页概览</span>
+          </button>
+          <button class="kind-tab" type="button" data-view="subscriptions" aria-pressed="false">
             <span class="kind-name">订阅管理</span>
             <span class="count-badge" id="subscriptionsCount">0</span>
           </button>
@@ -106,6 +112,45 @@
 
       <main id="main" class="content" tabindex="-1">
         <div id="banner" class="banner" role="alert" hidden></div>
+
+        <section id="viewOverview" class="view" aria-labelledby="overviewTitle">
+          <div class="hero-row">
+            <div>
+              <h1 id="overviewTitle">首页概览</h1>
+              <p class="muted">汇总当前空间的资源数量、最近刷新、异常与待处理任务。数据来自本地管理接口，不会自动拉取远程订阅源。</p>
+            </div>
+            <div class="toolbar">
+              <button id="overviewRefreshBtn" class="btn ghost" type="button">刷新概览</button>
+            </div>
+          </div>
+          <p id="overviewError" class="form-error" role="alert" hidden></p>
+          <div class="panel-grid">
+            <section class="panel">
+              <h2 class="panel-title">资源数量</h2>
+              <div id="overviewCounts" class="metric-list"></div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">最近刷新</h2>
+              <div id="overviewLastRefresh" class="metric-list"></div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">运行指标摘要</h2>
+              <div id="overviewMetrics" class="metric-list"></div>
+            </section>
+            <section class="panel">
+              <h2 class="panel-title">异常与待处理</h2>
+              <div id="overviewIssuesState" class="list-state" role="status">正在加载概览…</div>
+              <section id="overviewIssues" class="overview-list" aria-live="polite"></section>
+            </section>
+          </div>
+          <div class="toolbar toolbar-left">
+            <button class="btn ghost" type="button" data-goto="subscriptions">前往订阅管理</button>
+            <button class="btn ghost" type="button" data-goto="collections">前往组合订阅</button>
+            <button class="btn ghost" type="button" data-goto="files">前往文件管理</button>
+            <button class="btn ghost" type="button" data-goto="tokens">前往分享与令牌</button>
+            <button class="btn ghost" type="button" data-goto="system">前往我的与系统</button>
+          </div>
+        </section>
 
         <section id="viewSubscriptions" class="view" aria-labelledby="subTitle">
           <div class="hero-row">
@@ -238,6 +283,33 @@
             </div>
             <pre id="convertOutput" class="preview-text" tabindex="0" aria-label="转换结果"></pre>
           </div>
+          <div class="panel">
+            <div class="field-head">
+              <h2 class="panel-title">配置静态检查</h2>
+              <span id="configCheckStatus" class="muted" role="status">尚未检查</span>
+            </div>
+            <p class="field-hint">仅做本地静态检查：校验 Mihomo YAML 结构或规则列表的行格式与引用，不解析远程链接，也不会连接外网或执行配置。</p>
+            <form id="configCheckForm" class="panel panel-soft" novalidate>
+              <div class="field">
+                <label class="field-label" for="configCheckFormat">检查格式</label>
+                <select id="configCheckFormat" class="input">
+                  <option value="mihomo">Mihomo 配置</option>
+                  <option value="rules">规则列表</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="configCheckContent">待检查内容（最大 512 KiB）</label>
+                <textarea id="configCheckContent" class="input textarea code" rows="8" placeholder="粘贴 Mihomo 配置或规则列表，仅静态检查，不会联网" spellcheck="false"></textarea>
+              </div>
+              <p id="configCheckError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="configCheckSubmitBtn" class="btn primary" type="submit">开始检查</button>
+                <button id="configCheckClearBtn" class="btn ghost" type="button">清空</button>
+              </div>
+            </form>
+            <div id="configCheckState" class="list-state" role="status">尚未检查</div>
+            <section id="configCheckIssues" class="overview-list" aria-live="polite"></section>
+          </div>
         </section>
 
         <section id="viewTokens" class="view" aria-labelledby="tokenTitle" hidden>
@@ -299,6 +371,10 @@
                 <label class="field-label" for="tokenCustom">自定义令牌（可选）</label>
                 <input id="tokenCustom" class="input code" type="text" maxlength="512" placeholder="留空自动生成" autocomplete="off">
               </div>
+              <div class="field">
+                <label class="field-label" for="tokenDeviceName">设备名称（可选）</label>
+                <input id="tokenDeviceName" class="input" type="text" maxlength="128" placeholder="例如：家里的 Mac 或 iPhone" autocomplete="off">
+              </div>
             </div>
             <p id="tokenError" class="form-error" role="alert" hidden></p>
             <div class="toolbar toolbar-left">
@@ -323,6 +399,106 @@
           </div>
           <div id="tokenListState" class="list-state" role="status">正在加载令牌…</div>
           <section id="tokenList" class="resource-list" aria-live="polite"></section>
+          <div class="panel">
+            <div class="field-head">
+              <h2 class="panel-title">登录设备</h2>
+              <button id="sessionRefreshBtn" class="btn ghost" type="button">刷新设备</button>
+            </div>
+            <p class="field-hint">这里列出当前登录会话。标记为“本机”的是当前设备，其他设备可远程退出。</p>
+            <p id="sessionError" class="form-error" role="alert" hidden></p>
+            <div id="sessionListState" class="list-state" role="status">正在加载登录设备…</div>
+            <section id="sessionList" class="resource-list" aria-live="polite"></section>
+          </div>
+          <details id="deviceHealthPanel" class="panel collapsible">
+            <summary class="collapsible-summary">设备健康反馈</summary>
+            <p class="field-hint">为受控设备签发独立令牌，设备以独立 Bearer 令牌调用 POST /api/v1/health-report 上报 {ok, latencyMs}，不使用管理密钥。管理端不回显令牌，明文仅显示一次；切换空间或退出登录后清除。列表显示每台设备最近 7 天统计；数据按当前空间隔离，子空间请求需带 X-Stepout-Space: substore。</p>
+            <form id="deviceHealthForm" class="panel panel-soft" novalidate>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="deviceHealthName">设备名称</label>
+                  <input id="deviceHealthName" class="input" type="text" maxlength="128" placeholder="例如：家里的路由器" autocomplete="off" required>
+                </div>
+              </div>
+              <p id="deviceHealthError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="deviceHealthCreateBtn" class="btn primary" type="submit">签发设备令牌</button>
+                <button id="deviceHealthRefreshBtn" class="btn ghost" type="button">刷新设备健康</button>
+              </div>
+            </form>
+            <div id="deviceHealthResultWrap" class="panel panel-soft" hidden>
+              <h2 class="panel-title">新签发设备令牌（仅显示一次）</h2>
+              <div class="copy-row">
+                <input id="deviceHealthResultValue" class="input code" type="text" readonly>
+                <button id="deviceHealthCopyBtn" class="btn primary" type="button">复制</button>
+              </div>
+              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换空间或退出登录后清除，请立即复制保存。</p>
+            </div>
+            <div id="deviceHealthListState" class="list-state" role="status">正在加载设备健康…</div>
+            <section id="deviceHealthList" class="resource-list" aria-live="polite"></section>
+          </details>
+          <details id="automationPanel" class="panel collapsible">
+            <summary class="collapsible-summary">自动化令牌与最近访问</summary>
+            <p class="field-hint">为自动化任务签发仅可访问当前空间指定订阅或文件的令牌。明文仅显示一次，不持久化到浏览器存储，切换空间或退出登录后清除。</p>
+            <form id="apiTokenForm" class="panel panel-soft" novalidate>
+              <h2 class="panel-title">签发自动化令牌</h2>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="apiTokenName">令牌名称</label>
+                  <input id="apiTokenName" class="input" type="text" maxlength="128" placeholder="例如：定时同步脚本" autocomplete="off" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="apiTokenKind">资源类型</label>
+                  <select id="apiTokenKind" class="input">
+                    <option value="subscriptions">订阅</option>
+                    <option value="files">文件</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="apiTokenResource">当前空间资源</label>
+                  <select id="apiTokenResource" class="input"></select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="apiTokenPermission">权限</label>
+                  <select id="apiTokenPermission" class="input">
+                    <option value="read">只读</option>
+                    <option value="write">读写</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="apiTokenDays">有效天数（1–365）</label>
+                  <input id="apiTokenDays" class="input" type="number" min="1" max="365" step="1" value="30">
+                </div>
+              </div>
+              <p id="apiTokenError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="apiTokenSubmitBtn" class="btn primary" type="submit">签发自动化令牌</button>
+              </div>
+            </form>
+            <div id="apiTokenResultWrap" class="panel panel-soft" hidden>
+              <h2 class="panel-title">新签发自动化令牌（仅显示一次）</h2>
+              <div class="copy-row">
+                <input id="apiTokenResultValue" class="input code" type="text" readonly>
+                <button id="apiTokenCopyBtn" class="btn primary" type="button">复制</button>
+                <button id="apiTokenRevokeBtn" class="btn danger" type="button">撤销</button>
+              </div>
+              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换空间或退出登录后清除，请立即复制保存。</p>
+            </div>
+            <div class="field-head">
+              <h2 class="panel-title">已签发自动化令牌</h2>
+              <button id="apiTokenRefreshBtn" class="btn ghost" type="button">刷新令牌</button>
+            </div>
+            <div id="apiTokenListState" class="list-state" role="status">正在加载自动化令牌…</div>
+            <section id="apiTokenList" class="resource-list" aria-live="polite"></section>
+            <div class="field-head access-log-head">
+              <div>
+                <h2 class="panel-title">最近访问</h2>
+                <p class="field-hint">仅保留最近 100 条命名下载鉴权记录（允许或拒绝），服务重启清空。</p>
+              </div>
+              <button id="accessLogRefreshBtn" class="btn ghost" type="button">刷新访问</button>
+            </div>
+            <div id="accessLogListState" class="list-state" role="status">正在加载最近访问…</div>
+            <section id="accessLogList" class="resource-list" aria-live="polite"></section>
+          </details>
         </section>
 
         <section id="viewSystem" class="view" aria-labelledby="systemTitle" hidden>
@@ -423,6 +599,85 @@
               </div>
               <p class="field-hint">密钥需为 32–128 位 URL 安全字符，保存后立即生效并持久化。</p>
             </section>
+          <details id="notifyPanel" class="panel collapsible">
+            <summary class="collapsible-summary">通知设置</summary>
+            <p class="field-hint">刷新失败次数达到阈值时，通过 Webhook 或 Telegram 发送提醒。服务端不回显任何密钥或地址；已配置项留空保持不变，显式清除需确认。</p>
+            <p id="notifyStatus" class="muted">尚未读取通知设置。</p>
+            <form id="notifyForm" class="panel panel-soft" novalidate>
+              <div class="check-row">
+                <label class="check-label" for="notifyEnabled">
+                  <input id="notifyEnabled" type="checkbox">
+                  启用通知
+                </label>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="notifyThreshold">失败阈值（1–6）</label>
+                  <input id="notifyThreshold" class="input" type="number" min="1" max="6" step="1" value="3">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="notifyWebhookUrl">Webhook 地址（https）</label>
+                  <input id="notifyWebhookUrl" class="input code" type="password" placeholder="已配置则留空保持不变" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="notifyTelegramToken">Telegram Bot Token</label>
+                  <input id="notifyTelegramToken" class="input code" type="password" placeholder="已配置则留空保持不变" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="notifyTelegramChatId">Telegram Chat ID</label>
+                  <input id="notifyTelegramChatId" class="input code" type="text" placeholder="已配置则留空保持不变" autocomplete="off">
+                </div>
+              </div>
+              <p id="notifyError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="notifySaveBtn" class="btn primary" type="submit">保存通知设置</button>
+                <button id="notifyClearWebhookBtn" class="btn danger" type="button">清除 Webhook</button>
+                <button id="notifyClearTelegramBtn" class="btn danger" type="button">清除 Telegram</button>
+                <button id="notifyRefreshBtn" class="btn ghost" type="button">刷新通知设置</button>
+              </div>
+              <p class="field-hint">显式清除会移除对应渠道凭据并需二次确认；启用通知前至少配置一个渠道。</p>
+            </form>
+          </details>
+          <section id="geoLookupPanel" class="panel">
+            <h2 class="panel-title">本地 IP 归属查询</h2>
+            <p class="field-hint">使用服务端本地 IP 数据库查询国家/地区与 ASN，不发起外网请求。结果来自本地数据库，不是出口 IP 的实测结果（非出口实测）。数据库缺失时无法返回国家或 ASN。</p>
+            <form id="geoLookupForm" class="panel panel-soft" novalidate>
+              <div class="field">
+                <label class="field-label" for="geoLookupIp">IP 地址</label>
+                <input id="geoLookupIp" class="input code" type="text" placeholder="例如 1.1.1.1 或 2001:4860:4860::8888" autocomplete="off" spellcheck="false" required>
+              </div>
+              <p id="geoLookupError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="geoLookupSubmitBtn" class="btn primary" type="submit">查询归属</button>
+                <button id="geoLookupClearBtn" class="btn ghost" type="button">清空</button>
+              </div>
+            </form>
+            <p id="geoLookupStatus" class="list-state" role="status">尚未查询</p>
+            <div id="geoLookupResult" class="metric-list geo-result-list"></div>
+          </section>
+          <details id="passkeyPanel" class="panel collapsible">
+            <summary class="collapsible-summary">通行密钥</summary>
+            <p class="field-hint">仅在主空间可用。注册时需重新输入管理密钥，输入后立即清空且不会保存；切换空间或退出登录后清除界面中的敏感输入。列表与撤销均只作用于当前主空间。</p>
+            <form id="passkeyForm" class="panel panel-soft" novalidate>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="passkeyName">通行密钥名称</label>
+                  <input id="passkeyName" class="input" type="text" maxlength="128" placeholder="例如：MacBook Touch ID" autocomplete="off" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="passkeyAdminKey">重新输入管理密钥</label>
+                  <input id="passkeyAdminKey" class="input code" type="password" placeholder="重新输入管理密钥" autocomplete="off" spellcheck="false" required>
+                </div>
+              </div>
+              <p id="passkeyError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="passkeyRegisterBtn" class="btn primary" type="submit">注册通行密钥</button>
+                <button id="passkeyRefreshBtn" class="btn ghost" type="button">刷新列表</button>
+              </div>
+            </form>
+            <p id="passkeyStatus" class="list-state" role="status">正在加载通行密钥…</p>
+            <section id="passkeyList" class="resource-list" aria-live="polite"></section>
+          </details>
           </div>
         </section>
       </main>
@@ -480,6 +735,11 @@
               <input id="specExclude" class="input code" type="text" placeholder="例如 过期|官网" autocomplete="off">
             </div>
           </div>
+          <div class="field">
+            <label class="field-label" for="specNameTemplate">节点命名模板（可选）</label>
+            <input id="specNameTemplate" class="input code" type="text" maxlength="512" placeholder="例如 {flag} {region} {index} {name}" autocomplete="off">
+            <p class="field-hint">支持占位符 {name}、{flag}、{region}、{index}、{rate}；留空保持原有节点名称不变。</p>
+          </div>
           <div class="check-row">
             <label class="check-label"><input id="specDeduplicate" type="checkbox"> 节点去重</label>
             <label class="check-label"><input id="specSort" type="checkbox"> 按名称排序</label>
@@ -498,6 +758,18 @@
           <div class="field">
             <label class="field-label" for="specRefreshInterval">刷新间隔（秒）</label>
             <input id="specRefreshInterval" class="input" type="number" min="60" max="2592000" step="1" value="21600">
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label class="field-label" for="specRefreshMaxDropPercent">节点降幅保护（%）</label>
+              <input id="specRefreshMaxDropPercent" class="input" type="number" min="0" max="99" step="1" value="0">
+              <p class="field-hint">可选。0 表示关闭；1–99 表示刷新后节点数较上次下降超过该百分比时放弃本次更新并保留旧版本，超过 99 视为无效。</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="specRefreshMaxStaleSeconds">回退缓存上限（秒）</label>
+              <input id="specRefreshMaxStaleSeconds" class="input" type="number" min="0" step="1" value="0">
+              <p class="field-hint">可选。0 表示使用服务端默认回退时间；填写后仅能缩短刷新失败时的回退缓存时长，不能延长。</p>
+            </div>
           </div>
           <div class="field">
             <span class="field-label">刷新目标</span>
@@ -664,6 +936,28 @@
     </div>
     <div class="modal-actions">
       <button class="btn primary" type="button" data-close="flowDialog">关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="versionsDialog" class="modal" aria-labelledby="versionsTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="versionsTitle">历史版本</h2>
+        <p id="versionsSubtitle" class="muted">查看并恢复该资源的历史版本。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="versionsDialog" aria-label="关闭历史版本窗口">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="versionsError" class="form-error" role="alert" hidden></p>
+      <div class="field-head versions-head">
+        <span class="field-hint">恢复旧版本会替换当前内容。</span>
+        <button id="versionRefreshBtn" class="chip-btn" type="button">刷新历史</button>
+      </div>
+      <p id="versionListState" class="list-state" role="status">正在加载历史版本…</p>
+      <section id="versionList" class="version-list" aria-live="polite"></section>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" data-close="versionsDialog">关闭</button>
     </div>
   </dialog>
 

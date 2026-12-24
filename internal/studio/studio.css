@@ -898,6 +898,65 @@ code {
   min-width: 0;
 }
 
+.versions-head {
+  margin: 0 0 10px;
+}
+
+.version-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.version-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.version-main {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.version-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.version-name {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.version-item .card-meta {
+  min-width: 0;
+}
+
+.version-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.badge.current {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
 /* 轻提示 */
 .toast {
   position: fixed;
@@ -1008,6 +1067,19 @@ code {
   .preview-text {
     max-height: 46vh;
   }
+
+  .version-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .version-actions {
+    justify-content: flex-end;
+  }
+
+  .version-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 
 @keyframes rise {
@@ -1041,6 +1113,31 @@ code {
     opacity: 1;
     transform: translate(-50%, 0);
   }
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.geo-result-list .metric-row {
+  align-items: flex-start;
+}
+
+.geo-result-list .metric-row strong {
+  text-align: right;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1114,6 +1211,57 @@ code {
   margin: 0 0 12px;
   font-size: 14px;
   color: var(--text-soft);
+}
+
+.collapsible {
+  padding: 0;
+}
+
+.collapsible-summary {
+  cursor: pointer;
+  padding: 16px 18px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.collapsible[open] .collapsible-summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.collapsible > .field-hint,
+.collapsible > .field-head,
+.collapsible > .list-state,
+.collapsible > .resource-list {
+  margin-left: 18px;
+  margin-right: 18px;
+}
+
+.collapsible > .field-hint {
+  margin-top: 14px;
+}
+
+.collapsible > .panel-soft {
+  margin: 14px 18px;
+}
+
+.collapsible > .resource-list {
+  margin-bottom: 14px;
+}
+
+.access-log-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.access-log-head > div {
+  min-width: 0;
+}
+
+.access-log-head .panel-title {
+  margin-bottom: 4px;
 }
 
 .field-grid {
@@ -1313,4 +1461,77 @@ code {
   width: 1px;
   height: 1px;
   opacity: 0;
+}
+
+.overview-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.overview-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-size: 13px;
+}
+
+.overview-label {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.overview-detail {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.overview-item.severity-error .overview-label {
+  color: var(--danger);
+}
+
+.overview-item.severity-warning .overview-label {
+  color: var(--muted);
+}
+
+.health-history {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.health-day-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.health-day-row.health-head {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .health-day-row {
+    font-size: 11px;
+    padding: 5px 6px;
+  }
 }

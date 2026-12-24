@@ -62,7 +62,7 @@ func isStudioExtraRoute(parts []string) bool {
 		return false
 	}
 	switch parts[0] {
-	case "collections", "collection", "tokens", "token", "sub":
+	case "collections", "collection", "tokens", "token", "sub", "access-log":
 		return true
 	case "download":
 		return len(parts) > 1 && parts[1] == "collection"
@@ -77,6 +77,22 @@ func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/gist/") {
 		h.gistRequest(w, r)
+		return
+	}
+	if r.URL.Path == "/api/v1/config-check" {
+		h.configCheck(w, r)
+		return
+	}
+	if r.URL.Path == "/api/v1/geo-lookup" {
+		h.geoLookup(w, r)
+		return
+	}
+	if r.URL.Path == "/api/v1/notifications" {
+		h.notificationsAPI(w, r)
+		return
+	}
+	if isDeviceHealthAdminPath(r.URL.Path) {
+		h.deviceHealthStudio(w, r)
 		return
 	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/v1/")
@@ -120,6 +136,8 @@ func (h *Handler) extraAPIRoute(w http.ResponseWriter, r *http.Request, p []stri
 			return false
 		}
 		h.flowRequest(w, r, p[2])
+	case "access-log":
+		h.accessLogAPI(w, r, p)
 	default:
 		return h.dispatchExtraSubStore(w, r, p)
 	}

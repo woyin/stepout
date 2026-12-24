@@ -157,6 +157,49 @@ func TestAssetsWave3Workbench(t *testing.T) {
 	}
 }
 
+// TestAssetsWave6DeviceManagement 验证令牌设备信息与登录设备管理的前端契约。
+func TestAssetsWave6DeviceManagement(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		"id=\"tokenDeviceName\"",
+		"id=\"sessionList\"",
+		"id=\"sessionListState\"",
+		"id=\"sessionError\"",
+		"id=\"sessionRefreshBtn\"",
+		"登录设备",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少设备管理标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/tokens/",
+		"deviceName",
+		"lastUsedAt",
+		"/auth/sessions",
+		"/auth/sessions/",
+		"/auth/logout",
+		"skipSpace: true",
+		"本机",
+		"退出当前设备",
+		"退出其他设备",
+		"sessionError",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少设备管理约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
+
 // TestAssetsWave5SessionAuth 验证登录页保持登录选项、Cookie 会话接口与后端地址构造约定。
 func TestAssetsWave5SessionAuth(t *testing.T) {
 	page := string(indexHTML)
@@ -185,6 +228,412 @@ func TestAssetsWave5SessionAuth(t *testing.T) {
 	for _, forbidden := range []string{"document.cookie", "localStorage", "sessionStorage"} {
 		if strings.Contains(script, forbidden) {
 			t.Fatalf("脚本不应直接操作浏览器存储 %q", forbidden)
+		}
+	}
+}
+
+// TestAssetsWave8VersionHistory 验证订阅与文件历史版本入口、列表、恢复与冲突约束。
+func TestAssetsWave8VersionHistory(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		"id=\"versionsDialog\"",
+		"id=\"versionsSubtitle\"",
+		"id=\"versionsError\"",
+		"id=\"versionList\"",
+		"id=\"versionListState\"",
+		"id=\"versionRefreshBtn\"",
+		"历史版本",
+		"刷新历史",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少历史版本标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/versions",
+		"/restore",
+		"If-Match",
+		"ETag",
+		"openVersions",
+		"loadVersions",
+		"restoreVersion",
+		"versionsSeq",
+		"state.versions",
+		"createVersionItem",
+		"previewVersionDiff",
+		"比较差异",
+		"changedFields",
+		"addedLines",
+		"removedLines",
+		"当前版本",
+		"历史版本",
+		"暂无历史版本",
+		"刷新历史",
+		"result.headers.get('ETag')",
+		"encodeURIComponent(String(item.version))",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少历史版本约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
+
+// TestAssetsWave9AutomationTokensAndRefreshThresholds 验证自动化令牌、最近访问与刷新保护阈值的界面契约。
+func TestAssetsWave9AutomationTokensAndRefreshThresholds(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		"id=\"specRefreshMaxDropPercent\"",
+		"id=\"specRefreshMaxStaleSeconds\"",
+		"节点降幅保护",
+		"回退缓存上限",
+		"id=\"automationPanel\"",
+		"<details",
+		"<summary",
+		"自动化令牌",
+		"最近访问",
+		"id=\"apiTokenForm\"",
+		"id=\"apiTokenName\"",
+		"id=\"apiTokenKind\"",
+		"id=\"apiTokenResource\"",
+		"id=\"apiTokenPermission\"",
+		"id=\"apiTokenDays\"",
+		"id=\"apiTokenError\"",
+		"id=\"apiTokenSubmitBtn\"",
+		"id=\"apiTokenResultWrap\"",
+		"id=\"apiTokenResultValue\"",
+		"id=\"apiTokenCopyBtn\"",
+		"id=\"apiTokenRevokeBtn\"",
+		"id=\"apiTokenList\"",
+		"id=\"apiTokenListState\"",
+		"id=\"apiTokenRefreshBtn\"",
+		"id=\"accessLogList\"",
+		"id=\"accessLogListState\"",
+		"id=\"accessLogRefreshBtn\"",
+		"最近 100 条命名下载鉴权",
+		"重启清空",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少自动化令牌或刷新阈值标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"maxDropPercent",
+		"maxStaleSeconds",
+		"specRefreshMaxDropPercent",
+		"specRefreshMaxStaleSeconds",
+		"/api-tokens",
+		"/access-log",
+		"apiTokens",
+		"accessLog",
+		"apiTokenIssued",
+		"apiTokenSeq",
+		"accessLogSeq",
+		"resourceId",
+		"permission",
+		"expiresAt",
+		"lastUsedAt",
+		"clearApiTokenSensitive",
+		"节点降幅保护需为 0–99 的整数",
+		"回退缓存上限需为非负整数",
+		"仅显示一次",
+		"跨空间",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少自动化令牌或刷新阈值约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
+
+// TestAssetsWave11OverviewConfigCheckAndNameTemplate 验证首页概览、配置静态检查面板与节点命名模板字段的前端契约。
+func TestAssetsWave11OverviewConfigCheckAndNameTemplate(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`<button class="kind-tab active" type="button" data-view="overview" aria-pressed="true">`,
+		`id="viewOverview"`,
+		`id="overviewTitle"`,
+		`id="overviewError"`,
+		`id="overviewRefreshBtn"`,
+		`id="overviewCounts"`,
+		`id="overviewLastRefresh"`,
+		`id="overviewMetrics"`,
+		`id="overviewIssuesState"`,
+		`id="overviewIssues"`,
+		`data-goto="subscriptions"`,
+		`data-goto="collections"`,
+		`data-goto="files"`,
+		`data-goto="tokens"`,
+		`data-goto="system"`,
+		"首页概览",
+		"不会自动拉取远程订阅源",
+		`id="configCheckForm"`,
+		`id="configCheckFormat"`,
+		`id="configCheckContent"`,
+		`id="configCheckError"`,
+		`id="configCheckSubmitBtn"`,
+		`id="configCheckClearBtn"`,
+		`id="configCheckStatus"`,
+		`id="configCheckState"`,
+		`id="configCheckIssues"`,
+		"配置静态检查",
+		"512 KiB",
+		`id="specNameTemplate"`,
+		"{name}",
+		"{flag}",
+		"{region}",
+		"{index}",
+		"{rate}",
+		"留空保持原有节点名称不变",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 11 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"view: 'overview'",
+		"switchView('overview', true)",
+		"/config-check",
+		"loadOverview",
+		"renderOverviewCounts",
+		"renderOverviewRefresh",
+		"renderOverviewIssues",
+		"renderOverviewMetrics",
+		"submitConfigCheck",
+		"renderConfigCheck",
+		"overviewIssues",
+		"overviewCounts",
+		"overviewLastRefresh",
+		"overviewMetrics",
+		"data-goto",
+		"specNameTemplate",
+		"nameTemplate",
+		"configCheckContent",
+		"configCheckIssues",
+		"首页概览",
+		"暂未刷新",
+		"第 ",
+		"不会自动拉取远程源",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 11 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
+
+// TestAssetsWave13GeoLookupAndPasskeys 验证 D5 的本地 IP 归属查询与通行密钥前端契约。
+func TestAssetsWave13GeoLookupAndPasskeys(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		`id="passkeyLoginBtn"`,
+		`id="passkeyLoginHint"`,
+		"使用通行密钥登录",
+		"保留管理密钥登录",
+		`id="geoLookupPanel"`,
+		`id="geoLookupForm"`,
+		`id="geoLookupIp"`,
+		`id="geoLookupError"`,
+		`id="geoLookupSubmitBtn"`,
+		`id="geoLookupClearBtn"`,
+		`id="geoLookupStatus"`,
+		`id="geoLookupResult"`,
+		"本地 IP 归属查询",
+		"非出口实测",
+		"数据库缺失",
+		`id="passkeyPanel"`,
+		`id="passkeyForm"`,
+		`id="passkeyName"`,
+		`id="passkeyAdminKey"`,
+		`id="passkeyError"`,
+		`id="passkeyRegisterBtn"`,
+		`id="passkeyRefreshBtn"`,
+		`id="passkeyStatus"`,
+		`id="passkeyList"`,
+		"通行密钥",
+		"重新输入管理密钥",
+		"立即清空",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 13 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/geo-lookup",
+		"submitGeoLookup",
+		"renderGeoLookup",
+		"clearGeoLookup",
+		"countryAvailable",
+		"asnAvailable",
+		"countryCode",
+		"organization",
+		"found",
+		"本地 IP 数据库缺失",
+		"非出口实测",
+		"/passkeys",
+		"/passkeys/register/begin",
+		"/passkeys/register/finish",
+		"/passkeys/login/begin",
+		"/passkeys/login/finish",
+		"passkeyLoginBtn",
+		"passkeyAdminKey",
+		"parseCreationOptionsFromJSON",
+		"parseRequestOptionsFromJSON",
+		"toJSON",
+		"PublicKeyCredential",
+		"NotAllowedError",
+		"AbortError",
+		"challengeId",
+		"credential",
+		"remember",
+		"loadPasskeys",
+		"renderPasskeys",
+		"submitPasskeyRegister",
+		"revokePasskey",
+		"submitPasskeyLogin",
+		"clearPasskeySensitive",
+		"passkeySeq",
+		"createdAt",
+		"当前浏览器不支持通行密钥",
+		"已取消",
+		"切换空间或退出登录后清除",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 13 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+	css := string(studioCSS)
+	for _, want := range []string{".auth-divider", ".geo-result-list"} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("样式缺少第 13 批约定 %q", want)
+		}
+	}
+}
+
+// TestAssetsWave12NotificationsAndDeviceHealth 验证通知设置与设备健康反馈面板的前端契约。
+func TestAssetsWave12NotificationsAndDeviceHealth(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{
+		"id=\"notifyPanel\"",
+		"<details",
+		"<summary",
+		"id=\"notifyForm\"",
+		"id=\"notifyEnabled\"",
+		"id=\"notifyThreshold\"",
+		"id=\"notifyWebhookUrl\"",
+		"id=\"notifyTelegramToken\"",
+		"id=\"notifyTelegramChatId\"",
+		"id=\"notifyError\"",
+		"id=\"notifySaveBtn\"",
+		"id=\"notifyClearWebhookBtn\"",
+		"id=\"notifyClearTelegramBtn\"",
+		"id=\"notifyRefreshBtn\"",
+		"id=\"notifyStatus\"",
+		"通知设置",
+		"留空保持不变",
+		"显式清除",
+		"id=\"deviceHealthPanel\"",
+		"id=\"deviceHealthForm\"",
+		"id=\"deviceHealthName\"",
+		"id=\"deviceHealthError\"",
+		"id=\"deviceHealthCreateBtn\"",
+		"id=\"deviceHealthRefreshBtn\"",
+		"id=\"deviceHealthResultWrap\"",
+		"id=\"deviceHealthResultValue\"",
+		"id=\"deviceHealthCopyBtn\"",
+		"id=\"deviceHealthListState\"",
+		"id=\"deviceHealthList\"",
+		"设备健康反馈",
+		"7 天统计",
+		"/api/v1/health-report",
+		"X-Stepout-Space: substore",
+		"latencyMs",
+		"独立 Bearer",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少第 12 批标记 %q", want)
+		}
+	}
+	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
+		t.Fatal("首页不应包含内联事件或内联样式")
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"/notifications",
+		"loadNotifications",
+		"submitNotifySettings",
+		"clearNotifyChannel",
+		"renderNotifications",
+		"notifyWebhookUrl",
+		"notifyTelegramToken",
+		"notifyTelegramChatId",
+		"notifyThreshold",
+		"webhookConfigured",
+		"telegramConfigured",
+		"webhookUrl",
+		"telegramBotToken",
+		"telegramChatId",
+		"notifySeq",
+		"clearNotifySensitive",
+		"1–6",
+		"/health-devices",
+		"loadDeviceHealth",
+		"renderDeviceHealth",
+		"submitDeviceHealth",
+		"revokeDeviceHealth",
+		"deviceHealthHistoryTable",
+		"deviceHealthSeq",
+		"clearDeviceHealthSensitive",
+		"lastSeenAt",
+		"medianMs",
+		"successes",
+		"history",
+		"deviceHealthIssued",
+		"仅显示一次",
+		"7 天统计",
+		"确认清除",
+		"确认撤销",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少第 12 批约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应使用 %q", forbidden)
 		}
 	}
 }

@@ -39,6 +39,9 @@ func (h *Handler) prepare(ctx context.Context, r Record, force bool) ([]subscrip
 		}
 	}
 	if owner {
+		if r.Kind == "subscriptions" {
+			ctx = withSourceGuard(ctx, r, force)
+		}
 		p.nodes, p.err = h.readNodes(ctx, r)
 		close(p.done)
 	} else {

@@ -40,6 +40,8 @@ type RefreshPolicy struct {
 	IntervalSeconds int      `json:"intervalSeconds,omitempty"`
 	Targets         []string `json:"targets,omitempty"`
 	DisableStale    bool     `json:"disableStale,omitempty"`
+	MaxDropPercent  int      `json:"maxDropPercent,omitempty"`
+	MaxStaleSeconds int      `json:"maxStaleSeconds,omitempty"`
 }
 
 func revision(r Record) string {
@@ -204,6 +206,7 @@ func NewStore(dir string, maxBytes int64) (*Store, error) {
 		}
 		s.index[r.ID] = metadataFor(r)
 	}
+	s.cleanupVersionHistory()
 	return s, nil
 }
 func (s *Store) notify() {
@@ -288,11 +291,25 @@ func ValidateSpec(kind string, s Spec) error {
 	if s.Refresh.Enabled && s.Source != "remote" {
 		return invalid("automatic refresh requires a remote source")
 	}
+	if err := validateRefreshGuard(s.Refresh); err != nil {
+		return err
+	}
 	if err := validateRefreshTargets(kind, s.Refresh.Targets); err != nil {
 		return err
 	}
 	if err := s.Processing.Validate(); err != nil {
 		return invalid(err.Error())
+	}
+	return nil
+}
+
+// validateRefreshGuard 校验节点骤减阈值与最大回退秒数的合法范围。
+func validateRefreshGuard(policy RefreshPolicy) error {
+	if policy.MaxDropPercent < 0 || policy.MaxDropPercent > 99 {
+		return fmt.Errorf("%w: maxDropPercent must be 0 or 1–99", ErrInvalid)
+	}
+	if policy.MaxStaleSeconds < 0 || policy.MaxStaleSeconds > 30*86400 {
+		return fmt.Errorf("%w: maxStaleSeconds must be 0 or 1–2592000", ErrInvalid)
 	}
 	return nil
 }
@@ -374,59 +391,7 @@ func (s *Store) List(kind string) ([]Summary, error) {
 	return rows, nil
 }
 func (s *Store) put(r Record) error {
-	data, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	if len(data) > MaxDocumentBytes {
-		return ErrLimit
-	}
-	entries, err := os.ReadDir(s.dir)
-	if err != nil {
-		return err
-	}
-	var used int64
-	count := 0
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			return err
-		}
-		used += info.Size()
-		count++
-	}
-	_, oldErr := os.Stat(s.path(r.ID))
-	if errors.Is(oldErr, os.ErrNotExist) && count >= MaxResources {
-		return ErrLimit
-	}
-	// Atomic replacement temporarily needs old+new bytes; charge only this document's real size.
-	if used+int64(len(data)) > s.maxBytes {
-		return ErrLimit
-	}
-	f, err := os.CreateTemp(s.dir, ".pending-")
-	if err != nil {
-		return errors.New("cannot write resource")
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err = f.Write(data); err != nil {
-		return errors.New("cannot write resource")
-	}
-	if err = f.Sync(); err != nil {
-		return err
-	}
-	if err = f.Close(); err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), s.path(r.ID)); err != nil {
-		return errors.New("cannot publish resource")
-	}
-	s.index[r.ID] = metadataFor(r)
-	s.notify()
-	return nil
+	return s.putWithHistory(r, false)
 }
 func (s *Store) Save(kind, id string, spec Spec) (Record, error) {
 	return s.SaveVersion(kind, id, spec, "")
@@ -482,6 +447,7 @@ func (s *Store) deleteLocked(r Record) error {
 		return err
 	}
 	delete(s.index, r.ID)
+	s.removeResourceHistoryLocked(r.ID)
 	s.notify()
 	return nil
 }

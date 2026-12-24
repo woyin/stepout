@@ -56,6 +56,7 @@ type Handler struct {
 	groups            *groups.Store
 	grants            *grants.Store
 	extras            *subextras.Store
+	accessLog         accessLog
 	jobs              sync.WaitGroup
 	scheduled         map[string]*scheduledJob
 	prepMu            sync.Mutex
@@ -80,6 +81,11 @@ type Handler struct {
 	bgDone            chan struct{}
 	nextBackup        time.Time
 	refreshFlights    map[string]*flight
+	notifications     *notificationStore
+	notifyCh          chan notifyEvent
+	notifyDone        chan struct{}
+	notifyClient      *http.Client
+	notifyDedupe      notifyDeduper
 }
 
 func New(cfg Config) (*Handler, error) {
@@ -115,6 +121,8 @@ func New(cfg Config) (*Handler, error) {
 		scheduled:   map[string]*scheduledJob{}, preparations: map[string]*preparation{},
 		flights: map[string]*flight{}, refreshFlights: map[string]*flight{},
 		sourceFlights: map[string]*sourceFlight{}, sourceFailures: map[string]time.Time{},
+		notifications: newNotificationStore(filepath.Join(data, "notify", "settings.json")),
+		notifyCh:      make(chan notifyEvent, notifyQueueSize),
 	}
 	if err = h.initStepout(cfg.Gate, data); err != nil {
 		return nil, err
@@ -247,8 +255,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if len(parts) > 6 {
-		http.NotFound(w, r)
+	if !h.dispatchVersionOrReject(w, r, kind, parts) {
 		return
 	}
 	id := parts[4]
@@ -278,13 +285,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.current(record, func() {
+				var before int
 				_ = h.runtime.update(record, func(status *ResourceStatus) {
+					before = status.Failures
 					status.Failures = 0
 					if record.Spec.Refresh.Enabled {
 						delay := interval(record)
 						status.NextRun = time.Now().UTC().Add(delay + jitter(record, delay))
 					}
 				})
+				h.notifyRefreshOutcome(record, before, 0)
 			})
 			h.json(w, 200, h.runtime.get(record))
 
@@ -415,6 +425,7 @@ func (h *Handler) export(ctx context.Context, r Record, target string, force boo
 	key := outputKey(r, target)
 	started := time.Now()
 	defer func() { h.stats.observe("export", time.Since(started)) }()
+	ctx = withSourceValidation(ctx)
 	if force {
 		ctx = context.WithValue(ctx, refreshSourceKey{}, time.Now())
 	}
@@ -489,10 +500,13 @@ func (h *Handler) export(ctx context.Context, r Record, target string, force boo
 	return rd, state, err
 }
 func (h *Handler) result(key string, f *flight) (types.ResponseData, error) {
-	if h.cfg.Cache == nil {
+	if h.cfg.Cache == nil || f.body.Headers != nil || f.body.File != nil || f.body.Body != "" {
 		return f.body, nil
 	}
 	rd, ok := h.cfg.Cache.Get(key)
+	if !ok {
+		rd, ok = h.cfg.Cache.GetRetained(key)
+	}
 	if !ok {
 		return types.ResponseData{}, cache.ErrUnavailable
 	}
@@ -551,26 +565,11 @@ func (h *Handler) produce(ctx context.Context, r Record, key, target string) (ou
 			return types.ResponseData{}, err
 		}
 	}
-	if rd.File != nil {
-		defer rd.File.Close()
-	}
 	if err := ctx.Err(); err != nil {
+		closeBody(rd)
 		return types.ResponseData{}, err
 	}
-	if h.cfg.Cache != nil {
-		if current, err := h.store.Meta(r.Kind, r.ID); err != nil || revision(current.record()) != revision(r) {
-			return types.ResponseData{}, ErrConflict
-		}
-		if rd.Headers == nil {
-			rd.Headers = map[string]string{}
-		}
-		rd.Headers["Generated-At"] = time.Now().UTC().Format(time.RFC3339Nano)
-		if err := h.cfg.Cache.SetLifetime(key, rd, h.cfg.CacheTTL, h.cfg.StaleTTL); err != nil {
-			return types.ResponseData{}, err
-		}
-		return types.ResponseData{}, nil
-	}
-	return rd, nil
+	return h.publishOutput(ctx, r, key, rd)
 }
 
 type budgetWriter struct {
@@ -764,8 +763,11 @@ func (h *Handler) exportFailure(r Record, target string, force bool, err error) 
 	if !force && !r.Spec.Refresh.DisableStale && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConflict) {
 		if current, e := h.store.Meta(r.Kind, r.ID); e == nil && revision(current.record()) == revision(r) {
 			if rd, ok := h.cfg.Cache.GetRetained(outputKey(r, target)); ok {
-				h.stats.staleResponses.Add(1)
-				return rd, "STALE", nil
+				if h.staleOutputAllowed(rd, r) {
+					h.stats.staleResponses.Add(1)
+					return rd, "STALE", nil
+				}
+				closeBody(rd)
 			}
 		}
 	}

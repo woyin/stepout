@@ -16,6 +16,7 @@
   var SCRIPT_SAMPLE = 'function operator(proxies) {\n  return proxies;\n}';
   var TEMPLATE_SAMPLE = 'rules:\n  - MATCH,DIRECT';
   var VIEW_META = {
+    overview: { title: '首页概览', subtitle: '汇总当前空间的资源数量、最近刷新、异常与待处理任务。' },
     subscriptions: { title: '订阅管理', subtitle: '管理本地与远程订阅、节点处理、定时刷新、脚本、模板、流量与多目标导出。' },
     collections: { title: '组合订阅', subtitle: '将多个订阅按顺序组合，统一处理节点、脚本与多目标导出。' },
     files: { title: '文件管理', subtitle: '管理本地文本与远程文件，支持预览、导出与基础分享。' },
@@ -24,6 +25,7 @@
     system: { title: '我的与系统', subtitle: '查看运行状态、备份与恢复、Gist 同步，以及管理兼容后端地址和 Sub-Store 独立空间密钥。' }
   };
   var VIEW_SECTIONS = {
+    overview: 'viewOverview',
     subscriptions: 'viewSubscriptions',
     collections: 'viewCollections',
     files: 'viewFiles',
@@ -36,10 +38,18 @@
     key: '',
     space: 'main',
     spaces: { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' },
-    view: 'subscriptions',
+    view: 'overview',
     items: { subscriptions: [], collections: [], files: [], tokens: [] },
-    loading: { subscriptions: false, collections: false, files: false, tokens: false },
-    seq: { subscriptions: 0, collections: 0, files: 0, tokens: 0 },
+    sessions: [],
+    apiTokens: [],
+    accessLog: [],
+    notifications: { enabled: false, webhookConfigured: false, telegramConfigured: false, threshold: 3 },
+    deviceHealth: [],
+    deviceHealthIssued: null,
+    passkeys: [],
+    geoLookup: null,
+    loading: { subscriptions: false, collections: false, files: false, tokens: false, sessions: false, apiTokens: false, accessLog: false, deviceHealth: false, passkeys: false },
+    seq: { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: 0, apiTokenSeq: 0, accessLogSeq: 0, notifySeq: 0, deviceHealthSeq: 0, passkeySeq: 0, geoLookupSeq: 0 },
     filters: { subscriptions: '', files: '' },
     editing: null,
     collectionEditing: null,
@@ -47,6 +57,8 @@
     previewSeq: 0,
     share: null,
     flowSeq: 0,
+    versions: null,
+    versionsSeq: 0,
     confirm: null,
     issuedToken: '',
     convertResult: '',
@@ -423,6 +435,31 @@
     });
   }
 
+  function normalizeSessions(data) {
+    var list = data && Array.isArray(data.sessions) ? data.sessions : [];
+    return list.filter(function (item) {
+      return item && typeof item === 'object' && typeof item.id === 'string' && item.id;
+    });
+  }
+
+  function normalizeApiTokens(data) {
+    if (!Array.isArray(data)) {
+      return [];
+    }
+    return data.filter(function (item) {
+      return item && typeof item === 'object' && typeof item.id === 'string' && item.id;
+    });
+  }
+
+  function normalizeAccessLog(data) {
+    if (!Array.isArray(data)) {
+      return [];
+    }
+    return data.filter(function (item) {
+      return item && typeof item === 'object';
+    });
+  }
+
   function firstString() {
     for (var i = 0; i < arguments.length; i += 1) {
       if (typeof arguments[i] === 'string' && arguments[i]) {
@@ -503,6 +540,10 @@
       state.space = 'main';
     }
     select.value = state.space;
+    var passkeyPanel = el('passkeyPanel');
+    if (passkeyPanel) {
+      passkeyPanel.hidden = state.space !== 'main';
+    }
     var status = el('spaceStatus');
     if (status) {
       status.textContent = state.space === 'substore' ? '当前：Sub-Store 独立空间' : '当前：主空间';
@@ -542,10 +583,122 @@
     updateSpaceUI();
   }
 
+  function resetVersionsState() {
+    state.versions = null;
+    state.versionsSeq += 1;
+    closeDialog('versionsDialog');
+    clearNode(el('versionList'));
+    el('versionsError').hidden = true;
+    el('versionsError').textContent = '';
+    el('versionListState').textContent = '';
+    el('versionListState').hidden = true;
+  }
+
+  function clearApiTokenSensitive() {
+    state.apiTokenIssued = null;
+    var wrap = el('apiTokenResultWrap');
+    if (wrap) {
+      wrap.hidden = true;
+    }
+    var value = el('apiTokenResultValue');
+    if (value) {
+      value.value = '';
+    }
+  }
+
+  function clearNotifySensitive() {
+    ['notifyWebhookUrl', 'notifyTelegramToken', 'notifyTelegramChatId'].forEach(function (id) {
+      var input = el(id);
+      if (input) {
+        input.value = '';
+      }
+    });
+    var error = el('notifyError');
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+  }
+
+  function clearDeviceHealthSensitive() {
+    state.deviceHealthIssued = null;
+    var wrap = el('deviceHealthResultWrap');
+    if (wrap) {
+      wrap.hidden = true;
+    }
+    var value = el('deviceHealthResultValue');
+    if (value) {
+      value.value = '';
+    }
+    var name = el('deviceHealthName');
+    if (name) {
+      name.value = '';
+    }
+    var error = el('deviceHealthError');
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+  }
+
+  function clearPasskeySensitive() {
+    // 切换空间或退出登录后清除重新输入的管理密钥、名称与错误提示，避免敏感输入残留。
+    var keyInput = el('passkeyAdminKey');
+    if (keyInput) {
+      keyInput.value = '';
+    }
+    var nameInput = el('passkeyName');
+    if (nameInput) {
+      nameInput.value = '';
+    }
+    var error = el('passkeyError');
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+  }
+
+  function clearGeoLookup() {
+    var input = el('geoLookupIp');
+    if (input) {
+      input.value = '';
+    }
+    var error = el('geoLookupError');
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+    var status = el('geoLookupStatus');
+    if (status) {
+      status.textContent = '尚未查询';
+      status.hidden = false;
+    }
+    var result = el('geoLookupResult');
+    if (result) {
+      clearNode(result);
+    }
+  }
+
   function resetData() {
+    resetVersionsState();
     state.items = { subscriptions: [], collections: [], files: [], tokens: [] };
-    state.loading = { subscriptions: false, collections: false, files: false, tokens: false };
-    state.seq = { subscriptions: 0, collections: 0, files: 0, tokens: 0 };
+    state.sessions = [];
+    state.apiTokens = [];
+    state.accessLog = [];
+    state.notifications = { enabled: false, webhookConfigured: false, telegramConfigured: false, threshold: 3 };
+    state.deviceHealth = [];
+    state.passkeys = [];
+    state.geoLookup = null;
+    // 跨空间异步隔离：切换空间或退出时递增序号，丢弃旧空间尚未返回的响应。
+    var prevApiTokenSeq = state.seq.apiTokenSeq || 0;
+    var prevAccessLogSeq = state.seq.accessLogSeq || 0;
+    var prevOverviewSeq = state.seq.overview || 0;
+    var prevNotifySeq = state.seq.notifySeq || 0;
+    var prevDeviceHealthSeq = state.seq.deviceHealthSeq || 0;
+    var prevPasskeySeq = state.seq.passkeySeq || 0;
+    var prevGeoLookupSeq = state.seq.geoLookupSeq || 0;
+    state.loading = { subscriptions: false, collections: false, files: false, tokens: false, sessions: false, apiTokens: false, accessLog: false, deviceHealth: false, passkeys: false };
+    state.seq = { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: prevOverviewSeq + 1, apiTokenSeq: prevApiTokenSeq + 1, accessLogSeq: prevAccessLogSeq + 1, notifySeq: prevNotifySeq + 1, deviceHealthSeq: prevDeviceHealthSeq + 1, passkeySeq: prevPasskeySeq + 1, geoLookupSeq: prevGeoLookupSeq + 1 };
     state.filters = { subscriptions: '', files: '' };
     state.editing = null;
     state.collectionEditing = null;
@@ -555,10 +708,40 @@
     state.flowSeq += 1;
     state.issuedToken = '';
     state.convertResult = '';
+    clearApiTokenSensitive();
+    clearNotifySensitive();
+    clearDeviceHealthSensitive();
+    clearPasskeySensitive();
+    clearGeoLookup();
     renderCounts();
-    var ids = ['subList', 'colList', 'fileList', 'tokenList'];
+    var ids = ['subList', 'colList', 'fileList', 'tokenList', 'sessionList', 'apiTokenList', 'accessLogList', 'deviceHealthList', 'passkeyList', 'overviewCounts', 'overviewLastRefresh', 'overviewMetrics', 'overviewIssues', 'configCheckIssues'];
     for (var i = 0; i < ids.length; i += 1) {
       clearNode(el(ids[i]));
+    }
+    resetOverviewMessages();
+    var notifyStatus = el('notifyStatus');
+    if (notifyStatus) {
+      notifyStatus.textContent = '尚未读取通知设置。';
+    }
+    var deviceState = el('deviceHealthListState');
+    if (deviceState) {
+      deviceState.textContent = '正在加载设备健康…';
+      deviceState.hidden = false;
+    }
+    var passkeyState = el('passkeyStatus');
+    if (passkeyState) {
+      passkeyState.textContent = '正在加载通行密钥…';
+      passkeyState.hidden = false;
+    }
+    var sessionError = el('sessionError');
+    if (sessionError) {
+      sessionError.textContent = '';
+      sessionError.hidden = true;
+    }
+    var apiTokenError = el('apiTokenError');
+    if (apiTokenError) {
+      apiTokenError.textContent = '';
+      apiTokenError.hidden = true;
     }
     var pre = el('convertOutput');
     if (pre) {
@@ -578,8 +761,10 @@
     }
   }
 
-  async function lockSession(message) {
-    await logoutSession();
+  async function lockSession(message, skipLogout) {
+    if (!skipLogout) {
+      await logoutSession();
+    }
     state.key = '';
     state.space = 'main';
     state.spaces = { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' };
@@ -624,6 +809,12 @@
     if (!force && state.view === view && el(VIEW_SECTIONS[view]) && !el(VIEW_SECTIONS[view]).hidden) {
       return;
     }
+    if (state.view === 'tokens' && view !== 'tokens') {
+      clearApiTokenSensitive();
+    }
+    if (state.view === 'system' && view !== 'system') {
+      clearPasskeySensitive();
+    }
     state.view = view;
     syncNavUI();
     hideBanner();
@@ -638,6 +829,9 @@
 
   function loadView(view) {
     switch (view) {
+      case 'overview':
+        loadOverview(false);
+        break;
       case 'subscriptions':
         loadSubscriptions(false);
         break;
@@ -649,12 +843,230 @@
         break;
       case 'tokens':
         loadTokens(false);
+        loadSessions(false);
+        loadApiTokens(false);
+        loadAccessLog(false);
+        loadApiTokenResources();
+        loadDeviceHealth(false);
         break;
       case 'system':
         loadSystem();
+        if (state.space === 'main') {
+          loadPasskeys(false);
+        }
         break;
       default:
         break;
+    }
+  }
+
+  function resetOverviewMessages() {
+    var overviewError = el('overviewError');
+    if (overviewError) {
+      overviewError.textContent = '';
+      overviewError.hidden = true;
+    }
+    var overviewState = el('overviewIssuesState');
+    if (overviewState) {
+      overviewState.textContent = '正在加载概览…';
+      overviewState.hidden = false;
+    }
+    var configError = el('configCheckError');
+    if (configError) {
+      configError.textContent = '';
+      configError.hidden = true;
+    }
+    var configState = el('configCheckState');
+    if (configState) {
+      configState.textContent = '尚未检查';
+      configState.hidden = false;
+    }
+    var configStatus = el('configCheckStatus');
+    if (configStatus) {
+      configStatus.textContent = '尚未检查';
+    }
+  }
+
+  function overviewKindLabel(kind) {
+    if (kind === 'collections') {
+      return '组合订阅';
+    }
+    if (kind === 'files') {
+      return '文件';
+    }
+    return '订阅';
+  }
+
+  function overviewResourceName(kind, id) {
+    var list = state.items[kind];
+    if (Array.isArray(list)) {
+      for (var i = 0; i < list.length; i += 1) {
+        var item = list[i];
+        if (item && item.id === id && typeof item.name === 'string' && item.name) {
+          return item.name;
+        }
+      }
+    }
+    return id ? String(id) : '未知资源';
+  }
+
+  function renderOverviewCounts() {
+    var container = el('overviewCounts');
+    clearNode(container);
+    container.appendChild(metricRow('订阅', String(state.items.subscriptions.length)));
+    container.appendChild(metricRow('组合订阅', String(state.items.collections.length)));
+    container.appendChild(metricRow('文件', String(state.items.files.length)));
+    container.appendChild(metricRow('分享令牌', String(state.items.tokens.length)));
+  }
+
+  function renderOverviewRefresh(statuses) {
+    var container = el('overviewLastRefresh');
+    clearNode(container);
+    var latestSuccess = '';
+    var latestAttempt = '';
+    var nextRun = '';
+    (Array.isArray(statuses) ? statuses : []).forEach(function (row) {
+      if (!row || typeof row !== 'object') {
+        return;
+      }
+      if (row.lastSuccess && (!latestSuccess || String(row.lastSuccess) > latestSuccess)) {
+        latestSuccess = String(row.lastSuccess);
+      }
+      if (row.lastAttempt && (!latestAttempt || String(row.lastAttempt) > latestAttempt)) {
+        latestAttempt = String(row.lastAttempt);
+      }
+      if (row.nextRun && (!nextRun || String(row.nextRun) < nextRun)) {
+        nextRun = String(row.nextRun);
+      }
+    });
+    container.appendChild(metricRow('最近成功刷新', latestSuccess ? formatTime(latestSuccess) : '暂未刷新'));
+    container.appendChild(metricRow('最近刷新尝试', latestAttempt ? formatTime(latestAttempt) : '暂未刷新'));
+    container.appendChild(metricRow('最近待执行时间', nextRun ? formatTime(nextRun) : '暂无待执行'));
+  }
+
+  function renderOverviewMetrics(metrics) {
+    var container = el('overviewMetrics');
+    clearNode(container);
+    if (!metrics || typeof metrics !== 'object') {
+      container.appendChild(make('p', 'muted', '暂无指标数据'));
+      return;
+    }
+    var labels = {
+      sourceMisses: '上游请求',
+      fetchErrors: '下载失败',
+      staleResponses: '过期结果回退',
+      exportErrors: '导出失败'
+    };
+    Object.keys(labels).forEach(function (key) {
+      container.appendChild(metricRow(labels[key], String(Number(metrics[key]) || 0)));
+    });
+  }
+
+  function createOverviewRow(label, detail, kind) {
+    var row = make('div', 'overview-item');
+    row.appendChild(make('span', 'overview-label', label));
+    row.appendChild(make('span', 'overview-detail', detail));
+    row.appendChild(button('前往' + overviewKindLabel(kind), 'ghost', function () {
+      switchView(kind, false);
+    }));
+    return row;
+  }
+
+  function renderOverviewIssues(statuses) {
+    var list = el('overviewIssues');
+    var stateBox = el('overviewIssuesState');
+    clearNode(list);
+    var rows = Array.isArray(statuses) ? statuses : [];
+    var count = 0;
+    rows.forEach(function (row) {
+      if (!row || typeof row !== 'object') {
+        return;
+      }
+      var kind = row.kind === 'files' ? 'files' : 'subscriptions';
+      var name = overviewResourceName(kind, row.id);
+      var prefix = overviewKindLabel(kind) + ' · ' + name;
+      if (row.error) {
+        count += 1;
+        list.appendChild(createOverviewRow(prefix, '刷新异常：' + String(row.error), kind));
+      }
+      if (row.nextRun) {
+        count += 1;
+        list.appendChild(createOverviewRow(prefix, '待处理刷新：' + formatTime(row.nextRun), kind));
+      }
+    });
+    stateBox.textContent = count ? '共 ' + count + ' 项异常或待处理' : '暂无异常与待处理项';
+    stateBox.hidden = false;
+  }
+
+  // 概览仅读取本地管理接口与运行状态，不会自动拉取远程源。
+  async function loadOverview(silent) {
+    state.seq.overview += 1;
+    var seq = state.seq.overview;
+    var errorBox = el('overviewError');
+    if (!silent) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+      setListState('overviewIssuesState', '正在加载概览…', true);
+    }
+    var results = await Promise.all([
+      safeRequest('/subscriptions'),
+      safeRequest('/collections'),
+      safeRequest('/files'),
+      safeRequest('/tokens'),
+      safeRequest('/status'),
+      safeRequest('/metrics')
+    ]);
+    if (seq !== state.seq.overview) {
+      return;
+    }
+    for (var i = 0; i < results.length; i += 1) {
+      if (!results[i].ok && results[i].error && results[i].error.status === 401) {
+        lockSession(describeError(results[i].error));
+        return;
+      }
+    }
+    var errors = [];
+    if (results[0].ok) {
+      state.items.subscriptions = normalizeList(results[0].data);
+    } else {
+      errors.push('订阅列表：' + describeError(results[0].error));
+    }
+    if (results[1].ok) {
+      state.items.collections = normalizeGroups(results[1].data);
+    } else {
+      errors.push('组合列表：' + describeError(results[1].error));
+    }
+    if (results[2].ok) {
+      state.items.files = normalizeList(results[2].data);
+    } else {
+      errors.push('文件列表：' + describeError(results[2].error));
+    }
+    if (results[3].ok) {
+      state.items.tokens = normalizeTokens(results[3].data);
+    } else {
+      errors.push('令牌列表：' + describeError(results[3].error));
+    }
+    renderCounts();
+    renderOverviewCounts();
+    if (results[4].ok) {
+      renderOverviewRefresh(results[4].data);
+      renderOverviewIssues(results[4].data);
+    } else {
+      renderOverviewRefresh([]);
+      renderOverviewIssues([]);
+      el('overviewIssuesState').textContent = '运行状态读取失败';
+      errors.push('运行状态：' + describeError(results[4].error));
+    }
+    if (results[5].ok) {
+      renderOverviewMetrics(results[5].data);
+    } else {
+      clearNode(el('overviewMetrics'));
+      el('overviewMetrics').appendChild(make('p', 'muted', '读取失败'));
+      errors.push('运行指标：' + describeError(results[5].error));
+    }
+    if (errors.length) {
+      errorBox.textContent = errors.join('；');
+      errorBox.hidden = false;
     }
   }
 
@@ -748,6 +1160,7 @@
     var actions = make('div', 'card-actions');
     actions.appendChild(button('编辑', 'ghost', function () { openEditor('subscriptions', item); }));
     actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
+    actions.appendChild(button('历史', 'ghost', function () { openVersions('subscriptions', item); }));
     actions.appendChild(button('流量', 'ghost', function () { openFlow(item); }));
     actions.appendChild(button('刷新', 'ghost', function () { refreshResource('subscriptions', item); }));
     actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
@@ -806,6 +1219,7 @@
     var actions = make('div', 'card-actions');
     actions.appendChild(button('编辑', 'ghost', function () { openEditor('files', item); }));
     actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'files', id: item.id, name: item.name || item.id }); }));
+    actions.appendChild(button('历史', 'ghost', function () { openVersions('files', item); }));
     actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'files', id: item.id, name: item.name || item.id }); }));
     actions.appendChild(button('删除', 'danger', function () { confirmDeleteResource('files', item); }));
     card.appendChild(actions);
@@ -887,6 +1301,218 @@
       } else if (!silent) {
         showToast(describeError(error), 'error');
       }
+    }
+  }
+
+  function parseJSONText(text) {
+    if (!text) {
+      return null;
+    }
+    try {
+      return unwrap(JSON.parse(text));
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError(400, '服务端返回了无法解析的数据');
+    }
+  }
+
+  function normalizeVersions(data) {
+    if (!Array.isArray(data)) {
+      return [];
+    }
+    return data.filter(function (item) {
+      return item && typeof item === 'object';
+    });
+  }
+
+  function openVersions(kind, item) {
+    state.versionsSeq += 1;
+    state.versions = {
+      kind: kind,
+      id: item.id,
+      name: item.name || item.id,
+      etag: '',
+      items: [],
+      loading: false,
+      restoring: false
+    };
+    el('versionsTitle').textContent = '历史版本';
+    el('versionsSubtitle').textContent = state.versions.name;
+    el('versionsError').hidden = true;
+    el('versionsError').textContent = '';
+    clearNode(el('versionList'));
+    el('versionListState').textContent = '正在加载历史版本…';
+    el('versionListState').hidden = false;
+    showDialog('versionsDialog');
+    loadVersions();
+  }
+
+  async function loadVersions() {
+    var ctx = state.versions;
+    if (!ctx) {
+      return;
+    }
+    state.versionsSeq += 1;
+    var seq = state.versionsSeq;
+    ctx.loading = true;
+    el('versionsError').hidden = true;
+    el('versionsError').textContent = '';
+    el('versionListState').textContent = '正在加载历史版本…';
+    el('versionListState').hidden = false;
+    clearNode(el('versionList'));
+    try {
+      var result = await request('/' + ctx.kind + '/' + encodeURIComponent(ctx.id) + '/versions', { text: true });
+      if (seq !== state.versionsSeq || state.versions !== ctx) {
+        return;
+      }
+      ctx.etag = result.headers.get('ETag') || '';
+      ctx.items = normalizeVersions(parseJSONText(result.text));
+      ctx.loading = false;
+      renderVersions();
+    } catch (error) {
+      if (seq !== state.versionsSeq || state.versions !== ctx) {
+        return;
+      }
+      ctx.loading = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      el('versionListState').hidden = true;
+      el('versionsError').textContent = describeError(error);
+      el('versionsError').hidden = false;
+    }
+  }
+
+  function renderVersions() {
+    var ctx = state.versions;
+    var list = el('versionList');
+    clearNode(list);
+    if (!ctx) {
+      return;
+    }
+    if (ctx.loading) {
+      el('versionListState').textContent = '正在加载历史版本…';
+      el('versionListState').hidden = false;
+      return;
+    }
+    if (ctx.items.length === 0) {
+      el('versionListState').textContent = '暂无历史版本';
+      el('versionListState').hidden = false;
+      return;
+    }
+    el('versionListState').hidden = true;
+    ctx.items.forEach(function (item) {
+      list.appendChild(createVersionItem(item));
+    });
+  }
+
+  function createVersionItem(item) {
+    var row = make('article', 'version-item');
+    var main = make('div', 'version-main');
+    var title = make('div', 'version-title');
+    title.appendChild(make('span', 'version-name', item.name || '未命名版本'));
+    title.appendChild(make('span', 'badge' + (item.current ? ' current' : ''), item.current ? '当前版本' : '历史版本'));
+    main.appendChild(title);
+    var meta = make('dl', 'card-meta');
+    meta.appendChild(metaRow('时间', formatTime(item.createdAt)));
+    meta.appendChild(metaRow('大小', formatBytes(item.bytes)));
+    meta.appendChild(metaRow('版本', String(item.version)));
+    main.appendChild(meta);
+    row.appendChild(main);
+    if (!item.current) {
+      var actions = make('div', 'version-actions');
+      var output = make('div', 'field-hint');
+      output.setAttribute('role', 'status');
+      main.appendChild(output);
+      var compare = button('比较差异', 'ghost', function () { previewVersionDiff(item, output, compare); });
+      actions.appendChild(compare);
+      actions.appendChild(button('恢复', 'ghost', function () { restoreVersion(item); }));
+      row.appendChild(actions);
+    }
+    return row;
+  }
+
+  async function previewVersionDiff(item, output, trigger) {
+    var ctx = state.versions;
+    if (!ctx || !item.version) return;
+    var seq = state.versionsSeq;
+    trigger.disabled = true;
+    output.textContent = '正在比较…';
+    try {
+      var path = '/' + ctx.kind + '/' + encodeURIComponent(ctx.id) + '/versions/' + encodeURIComponent(item.version) + '/diff';
+      var result = await request(path, { text: true });
+      if (state.versions !== ctx || seq !== state.versionsSeq) return;
+      if (!ctx.etag || result.headers.get('ETag') !== ctx.etag) {
+        output.textContent = '当前配置已更新，请刷新历史后再比较。';
+        return;
+      }
+      var diff = parseJSONText(result.text);
+      var fields = diff.changedFields || [];
+      output.textContent = fields.length ? '与当前版本不同的字段有' + fields.join('、') + '。' : '配置相同。';
+      if (diff.addedLines || diff.removedLines) {
+        output.textContent += '正文变化区间从旧版的 ' + diff.removedLines + ' 行变为当前的 ' + diff.addedLines + ' 行。';
+      }
+    } catch (error) {
+      if (state.versions === ctx && seq === state.versionsSeq) output.textContent = describeError(error);
+    } finally {
+      trigger.disabled = false;
+    }
+  }
+
+  function versionConflict(error) {
+    return !!error && (error.status === 409 || error.status === 412 || error.status === 428);
+  }
+
+  async function restoreVersion(item) {
+    var ctx = state.versions;
+    if (!ctx || !item || item.current || ctx.restoring) {
+      return;
+    }
+    if (!ctx.etag) {
+      el('versionsError').textContent = '缺少版本标识，请刷新历史后重试';
+      el('versionsError').hidden = false;
+      return;
+    }
+    ctx.restoring = true;
+    var ok = await askConfirm('确定恢复到该历史版本？当前内容将被替换。', '确认恢复');
+    if (!ok || state.versions !== ctx) {
+      if (state.versions === ctx) {
+        ctx.restoring = false;
+      }
+      return;
+    }
+    el('versionsError').hidden = true;
+    el('versionsError').textContent = '';
+    try {
+      await request('/' + ctx.kind + '/' + encodeURIComponent(ctx.id) + '/versions/' + encodeURIComponent(String(item.version)) + '/restore', {
+        method: 'POST',
+        headers: { 'If-Match': ctx.etag }
+      });
+      if (state.versions !== ctx) {
+        return;
+      }
+      ctx.restoring = false;
+      showToast('已恢复到所选历史版本', 'success');
+      if (ctx.kind === 'subscriptions') {
+        loadSubscriptions(true);
+      } else {
+        loadFiles(true);
+      }
+      await loadVersions();
+    } catch (error) {
+      if (state.versions !== ctx) {
+        return;
+      }
+      ctx.restoring = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      el('versionsError').textContent = versionConflict(error) ? '历史版本已变化，请点击“刷新历史”后重试' : describeError(error);
+      el('versionsError').hidden = false;
     }
   }
 
@@ -1071,13 +1697,15 @@
 
       var meta = make('dl', 'card-meta');
       meta.appendChild(metaRow('类型', tokenKindLabel(item.kind)));
+      meta.appendChild(metaRow('设备', item.deviceName || '未标注'));
       var countText = Number(item.count) > 0 ? String(item.used || 0) + ' / ' + String(item.count) + ' 次' : '不限次数';
       meta.appendChild(metaRow('已用/上限', countText));
+      meta.appendChild(metaRow('最近使用', Number(item.lastUsedAt) > 0 ? formatUnix(item.lastUsedAt) : '尚未使用'));
       meta.appendChild(metaRow('到期', formatUnix(item.expires)));
       card.appendChild(meta);
 
       var actions = make('div', 'card-actions');
-      actions.appendChild(button('撤销', 'danger', function () { revokeToken(item.token || '', true); }));
+      actions.appendChild(button('撤销', 'danger', function () { revokeTokenItem(item); }));
       card.appendChild(actions);
       list.appendChild(card);
     });
@@ -1108,6 +1736,10 @@
     if (custom) {
       payload.token = custom;
       options.token = custom;
+    }
+    var deviceName = el('tokenDeviceName').value.trim();
+    if (deviceName) {
+      payload.deviceName = deviceName;
     }
     if (mode === 'duration') {
       var value = Number(el('tokenDurationValue').value);
@@ -1150,11 +1782,159 @@
       }
       showToast('令牌已签发', 'success');
       el('tokenCustom').value = '';
+      el('tokenDeviceName').value = '';
       loadTokens(true);
     } catch (error) {
       handleError(error, err);
     } finally {
       submit.disabled = false;
+    }
+  }
+
+  async function revokeTokenItem(item) {
+    if (!item || !item.id) {
+      revokeToken('', true);
+      return;
+    }
+    var label = item.name || '该令牌';
+    var ok = await askConfirm('确定撤销“' + label + '”的令牌？撤销后所有使用该令牌的链接将立即失效。', '确认撤销');
+    if (!ok) {
+      return;
+    }
+    try {
+      await request('/tokens/' + encodeURIComponent(item.id), { method: 'DELETE' });
+      showToast('令牌已撤销', 'success');
+      loadTokens(true);
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function loadSessions(silent) {
+    state.seq.sessions += 1;
+    var seq = state.seq.sessions;
+    state.loading.sessions = true;
+    if (state.view === 'tokens') {
+      renderSessions();
+    }
+    var errorBox = el('sessionError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      var data = await request('/auth/sessions', { skipSpace: true });
+      if (seq !== state.seq.sessions) {
+        return;
+      }
+      state.sessions = normalizeSessions(data);
+      state.loading.sessions = false;
+      if (state.view === 'tokens') {
+        renderSessions();
+      }
+    } catch (error) {
+      if (seq !== state.seq.sessions) {
+        return;
+      }
+      state.loading.sessions = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      if (state.view === 'tokens') {
+        setListState('sessionListState', '加载登录设备失败：' + describeError(error), true);
+        clearNode(el('sessionList'));
+      } else if (!silent) {
+        showToast(describeError(error), 'error');
+      }
+    }
+  }
+
+  function renderSessions() {
+    var list = el('sessionList');
+    if (!list) {
+      return;
+    }
+    clearNode(list);
+    if (state.loading.sessions) {
+      setListState('sessionListState', '正在加载登录设备…', true);
+      return;
+    }
+    var items = state.sessions;
+    if (items.length === 0) {
+      setListState('sessionListState', '暂无登录设备记录。', true);
+      return;
+    }
+    setListState('sessionListState', '', false);
+    items.forEach(function (item) {
+      var card = make('article', 'resource-card');
+      var head = make('div', 'card-head');
+      var titleWrap = make('div');
+      titleWrap.appendChild(make('h2', 'card-title', item.device || '未知设备'));
+      var badges = make('div', 'card-badges');
+      if (item.current) {
+        badges.appendChild(make('span', 'badge shared', '本机'));
+      }
+      titleWrap.appendChild(badges);
+      head.appendChild(titleWrap);
+      card.appendChild(head);
+
+      var meta = make('dl', 'card-meta');
+      meta.appendChild(metaRow('登录时间', formatTime(item.createdAt)));
+      meta.appendChild(metaRow('到期时间', formatTime(item.expiresAt)));
+      card.appendChild(meta);
+
+      var actions = make('div', 'card-actions');
+      if (item.current) {
+        actions.appendChild(button('退出当前设备', 'danger', function () { logoutCurrentDevice(); }));
+      } else {
+        actions.appendChild(button('退出其他设备', 'danger', function () { revokeOtherSession(item); }));
+      }
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+  }
+
+  async function logoutCurrentDevice() {
+    var errorBox = el('sessionError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var ok = await askConfirm('确定退出当前设备的登录？', '确认退出');
+    if (!ok) {
+      return;
+    }
+    try {
+      await request('/auth/logout', { method: 'POST', skipSpace: true });
+    } catch (error) {
+      handleError(error, errorBox);
+      return;
+    }
+    await lockSession('', true);
+    showToast('已退出当前设备', 'success');
+  }
+
+  async function revokeOtherSession(item) {
+    if (!item || !item.id) {
+      return;
+    }
+    var errorBox = el('sessionError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var label = item.device || '该设备';
+    var ok = await askConfirm('确定远程退出“' + label + '”？该设备需要重新登录。', '确认退出');
+    if (!ok) {
+      return;
+    }
+    try {
+      await request('/auth/sessions/' + encodeURIComponent(item.id), { method: 'DELETE', skipSpace: true });
+      showToast('已退出其他设备', 'success');
+      await loadSessions(true);
+    } catch (error) {
+      handleError(error, errorBox);
     }
   }
 
@@ -1185,6 +1965,269 @@
     } catch (error) {
       handleError(error);
     }
+  }
+
+  function syncApiTokenResourceOptions() {
+    var kindSelect = el('apiTokenKind');
+    var select = el('apiTokenResource');
+    if (!kindSelect || !select) {
+      return;
+    }
+    var kind = kindSelect.value === 'files' ? 'files' : 'subscriptions';
+    var items = kind === 'files' ? state.items.files : state.items.subscriptions;
+    var previous = select.value;
+    clearNode(select);
+    if (!items.length) {
+      var empty = make('option', '', '当前空间暂无可用资源');
+      empty.value = '';
+      select.appendChild(empty);
+      return;
+    }
+    items.forEach(function (item) {
+      var option = make('option', '', item.name || item.id);
+      option.value = item.id;
+      select.appendChild(option);
+    });
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].id === previous) {
+        select.value = previous;
+        return;
+      }
+    }
+  }
+
+  function loadApiTokenResources() {
+    Promise.all([loadSubscriptions(true), loadFiles(true)]).then(function () {
+      if (state.view === 'tokens') {
+        syncApiTokenResourceOptions();
+      }
+    });
+  }
+
+  async function loadApiTokens(silent) {
+    state.seq.apiTokenSeq += 1;
+    var seq = state.seq.apiTokenSeq;
+    state.loading.apiTokens = true;
+    if (state.view === 'tokens') {
+      renderApiTokens();
+    }
+    try {
+      var data = await request('/api-tokens');
+      if (seq !== state.seq.apiTokenSeq) {
+        return;
+      }
+      state.apiTokens = normalizeApiTokens(data);
+      state.loading.apiTokens = false;
+      if (state.view === 'tokens') {
+        renderApiTokens();
+      }
+    } catch (error) {
+      if (seq !== state.seq.apiTokenSeq) {
+        return;
+      }
+      state.loading.apiTokens = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      if (state.view === 'tokens') {
+        setListState('apiTokenListState', '加载自动化令牌失败：' + describeError(error), true);
+        clearNode(el('apiTokenList'));
+      } else if (!silent) {
+        showToast(describeError(error), 'error');
+      }
+    }
+  }
+
+  function renderApiTokens() {
+    var list = el('apiTokenList');
+    if (!list) {
+      return;
+    }
+    clearNode(list);
+    if (state.loading.apiTokens) {
+      setListState('apiTokenListState', '正在加载自动化令牌…', true);
+      return;
+    }
+    var items = state.apiTokens;
+    if (items.length === 0) {
+      setListState('apiTokenListState', '暂无自动化令牌。', true);
+      return;
+    }
+    setListState('apiTokenListState', '', false);
+    items.forEach(function (item) {
+      var card = make('article', 'resource-card');
+      var head = make('div', 'card-head');
+      var titleWrap = make('div');
+      titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名令牌'));
+      var badges = make('div', 'card-badges');
+      badges.appendChild(make('span', 'badge local', item.kind === 'files' ? '文件' : '订阅'));
+      badges.appendChild(make('span', 'badge', item.permission === 'write' ? '读写' : '只读'));
+      if (item.used) {
+        badges.appendChild(make('span', 'badge shared', '已使用'));
+      }
+      titleWrap.appendChild(badges);
+      head.appendChild(titleWrap);
+      card.appendChild(head);
+
+      var meta = make('dl', 'card-meta');
+      meta.appendChild(metaRow('资源 ID', item.resourceId || '—', item.resourceId || ''));
+      meta.appendChild(metaRow('到期时间', formatTime(item.expiresAt)));
+      meta.appendChild(metaRow('最近使用', item.lastUsedAt ? formatTime(item.lastUsedAt) : '尚未使用'));
+      var usedText = typeof item.used === 'number' ? String(item.used) : (item.used ? '已使用' : '未使用');
+      meta.appendChild(metaRow('使用情况', usedText));
+      card.appendChild(meta);
+
+      var actions = make('div', 'card-actions');
+      actions.appendChild(button('撤销', 'danger', function () { revokeApiToken(item); }));
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+  }
+
+  async function submitApiToken(event) {
+    event.preventDefault();
+    var err = el('apiTokenError');
+    err.hidden = true;
+    err.textContent = '';
+    var name = el('apiTokenName').value.trim();
+    var kind = el('apiTokenKind').value === 'files' ? 'files' : 'subscriptions';
+    var resourceId = el('apiTokenResource').value;
+    var permission = el('apiTokenPermission').value === 'write' ? 'write' : 'read';
+    var days = Number(el('apiTokenDays').value);
+    if (!name) {
+      err.textContent = '请填写令牌名称';
+      err.hidden = false;
+      return;
+    }
+    if (!resourceId) {
+      err.textContent = '请选择当前空间内的资源';
+      err.hidden = false;
+      return;
+    }
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      err.textContent = '有效天数需为 1–365 的整数';
+      err.hidden = false;
+      return;
+    }
+    var submit = el('apiTokenSubmitBtn');
+    submit.disabled = true;
+    submit.textContent = '正在签发…';
+    try {
+      var data = await request('/api-tokens', {
+        method: 'POST',
+        body: { name: name, kind: kind, resourceId: resourceId, permission: permission, days: days }
+      });
+      var token = data && typeof data.token === 'string' ? data.token : '';
+      if (!token) {
+        throw new ApiError(500, '服务端未返回自动化令牌');
+      }
+      state.apiTokenIssued = { id: data && typeof data.id === 'string' ? data.id : '', token: token };
+      el('apiTokenResultValue').value = token;
+      el('apiTokenResultWrap').hidden = false;
+      el('apiTokenName').value = '';
+      showToast('自动化令牌已签发，明文仅显示一次', 'success');
+      loadApiTokens(true);
+    } catch (error) {
+      handleError(error, err);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = '签发自动化令牌';
+    }
+  }
+
+  async function revokeApiToken(item) {
+    if (!item || !item.id) {
+      showToast('缺少令牌 ID，无法撤销', 'error');
+      return;
+    }
+    var label = item.name || '该自动化令牌';
+    var ok = await askConfirm('确定撤销“' + label + '”？撤销后使用该令牌的自动化任务将立即失效。', '确认撤销');
+    if (!ok) {
+      return;
+    }
+    try {
+      await request('/api-tokens/' + encodeURIComponent(item.id), { method: 'DELETE' });
+      showToast('自动化令牌已撤销', 'success');
+      if (state.apiTokenIssued && state.apiTokenIssued.id === item.id) {
+        clearApiTokenSensitive();
+      }
+      loadApiTokens(true);
+    } catch (error) {
+      handleError(error);
+    }
+  }
+
+  async function loadAccessLog(silent) {
+    state.seq.accessLogSeq += 1;
+    var seq = state.seq.accessLogSeq;
+    state.loading.accessLog = true;
+    if (state.view === 'tokens') {
+      renderAccessLog();
+    }
+    try {
+      var data = await request('/access-log');
+      if (seq !== state.seq.accessLogSeq) {
+        return;
+      }
+      state.accessLog = normalizeAccessLog(data);
+      state.loading.accessLog = false;
+      if (state.view === 'tokens') {
+        renderAccessLog();
+      }
+    } catch (error) {
+      if (seq !== state.seq.accessLogSeq) {
+        return;
+      }
+      state.loading.accessLog = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      if (state.view === 'tokens') {
+        setListState('accessLogListState', '加载最近访问失败：' + describeError(error), true);
+        clearNode(el('accessLogList'));
+      } else if (!silent) {
+        showToast(describeError(error), 'error');
+      }
+    }
+  }
+
+  function renderAccessLog() {
+    var list = el('accessLogList');
+    if (!list) {
+      return;
+    }
+    clearNode(list);
+    if (state.loading.accessLog) {
+      setListState('accessLogListState', '正在加载最近访问…', true);
+      return;
+    }
+    var items = state.accessLog.slice(0, 100);
+    if (items.length === 0) {
+      setListState('accessLogListState', '暂无命名下载鉴权记录。', true);
+      return;
+    }
+    setListState('accessLogListState', '', false);
+    items.forEach(function (item) {
+      var card = make('article', 'resource-card');
+      var head = make('div', 'card-head');
+      var titleWrap = make('div');
+      titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名资源'));
+      var badges = make('div', 'card-badges');
+      badges.appendChild(make('span', 'badge local', item.kind === 'files' ? '文件' : (item.kind === 'subscriptions' ? '订阅' : (item.kind || '资源'))));
+      badges.appendChild(make('span', 'badge ' + (item.allowed ? 'shared' : 'warn'), item.allowed ? '允许' : '拒绝'));
+      titleWrap.appendChild(badges);
+      head.appendChild(titleWrap);
+      card.appendChild(head);
+
+      var meta = make('dl', 'card-meta');
+      meta.appendChild(metaRow('时间', formatTime(item.time)));
+      meta.appendChild(metaRow('类型', item.kind === 'files' ? '文件' : (item.kind === 'subscriptions' ? '订阅' : (item.kind || '—'))));
+      meta.appendChild(metaRow('结果', item.allowed ? '允许' : '拒绝'));
+      card.appendChild(meta);
+      list.appendChild(card);
+    });
   }
 
   function previewURL(context, target, force) {
@@ -1430,6 +2473,7 @@
     var processing = data.processing && typeof data.processing === 'object' ? data.processing : {};
     el('specInclude').value = typeof processing.include === 'string' ? processing.include : '';
     el('specExclude').value = typeof processing.exclude === 'string' ? processing.exclude : '';
+    el('specNameTemplate').value = typeof processing.nameTemplate === 'string' ? processing.nameTemplate : '';
     el('specDeduplicate').checked = !!processing.deduplicate;
     el('specSort').checked = !!processing.sort;
     clearNode(el('specRenameList'));
@@ -1442,6 +2486,10 @@
     el('specRefreshEnabled').checked = !!refresh.enabled;
     var interval = Number(refresh.intervalSeconds);
     el('specRefreshInterval').value = Number.isFinite(interval) && interval > 0 ? String(interval) : '21600';
+    var maxDropPercent = Number(refresh.maxDropPercent);
+    el('specRefreshMaxDropPercent').value = Number.isInteger(maxDropPercent) && maxDropPercent >= 0 && maxDropPercent <= 99 ? String(maxDropPercent) : '0';
+    var maxStaleSeconds = Number(refresh.maxStaleSeconds);
+    el('specRefreshMaxStaleSeconds').value = Number.isInteger(maxStaleSeconds) && maxStaleSeconds >= 0 ? String(maxStaleSeconds) : '0';
     var chosen = Array.isArray(refresh.targets) && refresh.targets.length ? refresh.targets : ['shadowrocket', 'loon', 'egern'];
     var checks = el('specRefreshTargets').querySelectorAll('input[type="checkbox"]');
     for (var i = 0; i < checks.length; i += 1) {
@@ -1513,13 +2561,18 @@
       }
     }
     if (kind === 'subscriptions') {
-      spec.processing = {
+      var processing = {
         include: el('specInclude').value,
         exclude: el('specExclude').value,
         deduplicate: el('specDeduplicate').checked,
         sort: el('specSort').checked,
         rename: collectRenames('specRenameList')
       };
+      var nameTemplate = el('specNameTemplate').value.trim();
+      if (nameTemplate) {
+        processing.nameTemplate = nameTemplate;
+      }
+      spec.processing = processing;
       var targets = [];
       var checks = el('specRefreshTargets').querySelectorAll('input[type="checkbox"]');
       for (var j = 0; j < checks.length; j += 1) {
@@ -1535,10 +2588,22 @@
       if (enabled && targets.length === 0) {
         throw new Error('启用定时刷新时请至少选择一个刷新目标');
       }
+      var maxDropRaw = el('specRefreshMaxDropPercent').value.trim();
+      var maxDropPercent = maxDropRaw === '' ? 0 : Number(maxDropRaw);
+      if (!Number.isInteger(maxDropPercent) || maxDropPercent < 0 || maxDropPercent > 99) {
+        throw new Error('节点降幅保护需为 0–99 的整数');
+      }
+      var maxStaleRaw = el('specRefreshMaxStaleSeconds').value.trim();
+      var maxStaleSeconds = maxStaleRaw === '' ? 0 : Number(maxStaleRaw);
+      if (!Number.isInteger(maxStaleSeconds) || maxStaleSeconds < 0) {
+        throw new Error('回退缓存上限需为非负整数');
+      }
       spec.refresh = {
         enabled: enabled,
         intervalSeconds: interval,
-        targets: targets
+        targets: targets,
+        maxDropPercent: maxDropPercent,
+        maxStaleSeconds: maxStaleSeconds
       };
       spec.script = el('specScript').value;
       spec.template = el('specTemplate').value;
@@ -1827,6 +2892,79 @@
     }
   }
 
+  function configCheckIssueRow(issue) {
+    var isError = issue.severity === 'error';
+    var line = Number(issue.line);
+    var lineText = Number.isInteger(line) && line > 0 ? '第 ' + line + ' 行' : '第 1 行';
+    var row = make('div', 'overview-item ' + (isError ? 'severity-error' : 'severity-warning'));
+    row.appendChild(make('span', 'overview-label', lineText + ' · ' + (isError ? '错误' : '提示')));
+    row.appendChild(make('span', 'overview-detail', typeof issue.message === 'string' && issue.message ? issue.message : '未知问题'));
+    return row;
+  }
+
+  function renderConfigCheck(result) {
+    var list = el('configCheckIssues');
+    var stateBox = el('configCheckState');
+    clearNode(list);
+    var data = result && typeof result === 'object' ? result : {};
+    var issues = Array.isArray(data.issues) ? data.issues : [];
+    var valid = !!data.valid;
+    el('configCheckStatus').textContent = valid ? '检查通过' : '检查未通过';
+    if (issues.length === 0) {
+      stateBox.textContent = valid ? '检查通过，未发现问题' : '检查未通过，但未返回具体问题';
+      stateBox.hidden = false;
+      return;
+    }
+    issues.forEach(function (issue) {
+      if (issue && typeof issue === 'object') {
+        list.appendChild(configCheckIssueRow(issue));
+      }
+    });
+    var summary = (valid ? '检查通过（仅提示）' : '检查未通过') + ' · 共 ' + issues.length + ' 条问题';
+    if (data.truncated) {
+      summary += '，问题过多仅显示前 ' + issues.length + ' 条';
+    }
+    stateBox.textContent = summary;
+    stateBox.hidden = false;
+  }
+
+  async function submitConfigCheck(event) {
+    event.preventDefault();
+    var err = el('configCheckError');
+    err.hidden = true;
+    err.textContent = '';
+    var format = el('configCheckFormat').value === 'rules' ? 'rules' : 'mihomo';
+    var content = el('configCheckContent').value;
+    if (!content.trim()) {
+      err.textContent = '请填写待检查内容';
+      err.hidden = false;
+      return;
+    }
+    var submit = el('configCheckSubmitBtn');
+    submit.disabled = true;
+    el('configCheckStatus').textContent = '正在检查…';
+    try {
+      var result = await request('/config-check', { method: 'POST', body: { format: format, content: content } });
+      renderConfigCheck(result);
+    } catch (error) {
+      el('configCheckStatus').textContent = '检查失败';
+      clearNode(el('configCheckIssues'));
+      setListState('configCheckState', '检查失败', true);
+      handleError(error, err);
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  function clearConfigCheck() {
+    el('configCheckContent').value = '';
+    el('configCheckError').hidden = true;
+    el('configCheckError').textContent = '';
+    el('configCheckStatus').textContent = '尚未检查';
+    setListState('configCheckState', '尚未检查', true);
+    clearNode(el('configCheckIssues'));
+  }
+
   function metricRow(label, value) {
     var row = make('div', 'metric-row');
     row.appendChild(make('span', '', label));
@@ -1916,10 +3054,609 @@
     });
   }
 
+  function notifyChannelSummary(data) {
+    var parts = [];
+    parts.push(data.enabled ? '通知已启用' : '通知已禁用');
+    parts.push(data.webhookConfigured ? 'Webhook 已配置' : 'Webhook 未配置');
+    parts.push(data.telegramConfigured ? 'Telegram 已配置' : 'Telegram 未配置');
+    parts.push('失败阈值 ' + String(data.threshold));
+    return parts.join(' · ');
+  }
+
+  function renderNotifications(data) {
+    var info = data && typeof data === 'object' ? data : {};
+    state.notifications = {
+      enabled: !!info.enabled,
+      webhookConfigured: !!info.webhookConfigured,
+      telegramConfigured: !!info.telegramConfigured,
+      threshold: Number(info.threshold) || 3
+    };
+    var status = el('notifyStatus');
+    if (status) {
+      status.textContent = notifyChannelSummary(state.notifications);
+    }
+    el('notifyEnabled').checked = state.notifications.enabled;
+    el('notifyThreshold').value = String(state.notifications.threshold);
+  }
+
+  async function loadNotifications() {
+    var seq = state.seq.notifySeq;
+    var errorBox = el('notifyError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    try {
+      var data = await request('/notifications');
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      renderNotifications(data);
+    } catch (error) {
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      errorBox.textContent = describeError(error);
+      errorBox.hidden = false;
+    }
+  }
+
+  function buildNotifyPayload() {
+    var threshold = Number(el('notifyThreshold').value);
+    if (!Number.isInteger(threshold) || threshold < 1 || threshold > 6) {
+      throw new ApiError(400, '通知阈值需为 1–6 的整数');
+    }
+    var payload = { enabled: !!el('notifyEnabled').checked, threshold: threshold };
+    var webhook = el('notifyWebhookUrl').value.trim();
+    var token = el('notifyTelegramToken').value.trim();
+    var chatId = el('notifyTelegramChatId').value.trim();
+    if (webhook) {
+      payload.webhookUrl = webhook;
+    }
+    if (token) {
+      payload.telegramBotToken = token;
+    }
+    if (chatId) {
+      payload.telegramChatId = chatId;
+    }
+    var hasChannel = state.notifications.webhookConfigured || state.notifications.telegramConfigured || !!webhook || (!!token && !!chatId);
+    if (payload.enabled && !hasChannel) {
+      throw new ApiError(400, '启用通知前至少配置一个渠道');
+    }
+    return payload;
+  }
+
+  async function submitNotifySettings(event) {
+    event.preventDefault();
+    var errorBox = el('notifyError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var seq = state.seq.notifySeq;
+    var payload;
+    try {
+      payload = buildNotifyPayload();
+    } catch (error) {
+      handleError(error, errorBox);
+      return;
+    }
+    var btn = el('notifySaveBtn');
+    btn.disabled = true;
+    try {
+      var data = await request('/notifications', { method: 'PATCH', body: payload });
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      clearNotifySensitive();
+      renderNotifications(data);
+      showToast('通知设置已保存', 'success');
+    } catch (error) {
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      handleError(error, errorBox);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function clearNotifyChannel(kind) {
+    var isWebhook = kind === 'webhook';
+    var label = isWebhook ? 'Webhook 地址' : 'Telegram 凭据';
+    var ok = await askConfirm('确认清除' + label + '？显式清除后该渠道将不再可用。', '确认清除');
+    if (!ok) {
+      return;
+    }
+    var seq = state.seq.notifySeq;
+    var errorBox = el('notifyError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var payload = isWebhook ? { webhookUrl: '' } : { telegramBotToken: '', telegramChatId: '' };
+    try {
+      var data = await request('/notifications', { method: 'PATCH', body: payload });
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      clearNotifySensitive();
+      renderNotifications(data);
+      showToast(label + '已清除', 'success');
+    } catch (error) {
+      if (seq !== state.seq.notifySeq) {
+        return;
+      }
+      handleError(error, errorBox);
+    }
+  }
+
+  function deviceHealthRate(item) {
+    if (!item || !item.checks) {
+      return '—';
+    }
+    return Math.round((item.successes / item.checks) * 100) + '%';
+  }
+
+  function deviceHealthHistoryTable(history) {
+    var wrap = make('div', 'health-history');
+    var head = make('div', 'health-day-row health-head');
+    head.appendChild(make('span', '', '日期'));
+    head.appendChild(make('span', '', '检查'));
+    head.appendChild(make('span', '', '成功'));
+    head.appendChild(make('span', '', '中位延迟'));
+    wrap.appendChild(head);
+    var rows = Array.isArray(history) ? history : [];
+    for (var i = 0; i < rows.length; i += 1) {
+      var day = rows[i] || {};
+      var row = make('div', 'health-day-row');
+      row.appendChild(make('span', '', day.day || '—'));
+      row.appendChild(make('span', '', String(day.checks || 0)));
+      row.appendChild(make('span', '', String(day.successes || 0)));
+      row.appendChild(make('span', '', String(day.medianMs || 0) + ' ms'));
+      wrap.appendChild(row);
+    }
+    return wrap;
+  }
+
+  function createDeviceHealthItem(item) {
+    var card = make('article', 'resource-card');
+    var head = make('div', 'card-head');
+    var titleWrap = make('div', 'card-title-wrap');
+    titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名设备'));
+    var badges = make('div', 'card-badges');
+    badges.appendChild(make('span', 'badge', '7 天统计'));
+    titleWrap.appendChild(badges);
+    head.appendChild(titleWrap);
+    card.appendChild(head);
+    var meta = make('dl', 'card-meta');
+    meta.appendChild(metaRow('设备 ID', item.id || '—'));
+    meta.appendChild(metaRow('最近上报', item.lastSeenAt ? formatTime(item.lastSeenAt) : '从未上报'));
+    meta.appendChild(metaRow('检查 / 成功', String(item.checks || 0) + ' / ' + String(item.successes || 0)));
+    meta.appendChild(metaRow('成功率', deviceHealthRate(item)));
+    meta.appendChild(metaRow('中位延迟', String(item.medianMs || 0) + ' ms'));
+    card.appendChild(meta);
+    card.appendChild(deviceHealthHistoryTable(item.history));
+    var actions = make('div', 'card-actions');
+    actions.appendChild(button('撤销设备', 'danger', function () { revokeDeviceHealth(item.id, item.name); }));
+    card.appendChild(actions);
+    return card;
+  }
+
+  function renderDeviceHealth(items) {
+    var list = el('deviceHealthList');
+    var stateBox = el('deviceHealthListState');
+    clearNode(list);
+    state.deviceHealth = Array.isArray(items) ? items : [];
+    if (!state.deviceHealth.length) {
+      stateBox.textContent = '暂无设备健康记录';
+      stateBox.hidden = false;
+      return;
+    }
+    stateBox.hidden = true;
+    stateBox.textContent = '';
+    for (var i = 0; i < state.deviceHealth.length; i += 1) {
+      list.appendChild(createDeviceHealthItem(state.deviceHealth[i]));
+    }
+  }
+
+  async function loadDeviceHealth() {
+    var seq = state.seq.deviceHealthSeq;
+    var stateBox = el('deviceHealthListState');
+    stateBox.hidden = false;
+    stateBox.textContent = '正在加载设备健康…';
+    try {
+      var data = await request('/health-devices');
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      renderDeviceHealth(data);
+    } catch (error) {
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      stateBox.textContent = '读取失败：' + describeError(error);
+      stateBox.hidden = false;
+    }
+  }
+
+  async function submitDeviceHealth(event) {
+    event.preventDefault();
+    var errorBox = el('deviceHealthError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var name = el('deviceHealthName').value.trim();
+    if (!name) {
+      errorBox.textContent = '请填写设备名称';
+      errorBox.hidden = false;
+      return;
+    }
+    var seq = state.seq.deviceHealthSeq;
+    var btn = el('deviceHealthCreateBtn');
+    btn.disabled = true;
+    try {
+      var data = await request('/health-devices', { method: 'POST', body: { name: name } });
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      state.deviceHealthIssued = data || null;
+      el('deviceHealthResultValue').value = data && data.token ? data.token : '';
+      el('deviceHealthResultWrap').hidden = !(data && data.token);
+      el('deviceHealthName').value = '';
+      showToast('设备令牌已签发，明文仅显示一次', 'success');
+      await loadDeviceHealth();
+    } catch (error) {
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      handleError(error, errorBox);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function revokeDeviceHealth(id, name) {
+    if (!id) {
+      return;
+    }
+    var ok = await askConfirm('确认撤销设备“' + (name || id) + '”的健康反馈令牌？撤销后该设备无法继续上报。', '确认撤销');
+    if (!ok) {
+      return;
+    }
+    var seq = state.seq.deviceHealthSeq;
+    try {
+      await request('/health-devices/' + encodeURIComponent(String(id)), { method: 'DELETE' });
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      if (state.deviceHealthIssued && state.deviceHealthIssued.id === id) {
+        clearDeviceHealthSensitive();
+      }
+      showToast('设备令牌已撤销', 'success');
+      await loadDeviceHealth();
+    } catch (error) {
+      if (seq !== state.seq.deviceHealthSeq) {
+        return;
+      }
+      handleError(error, el('deviceHealthError'));
+    }
+  }
+
+  function normalizePasskeys(data) {
+    if (!Array.isArray(data)) {
+      return [];
+    }
+    return data.filter(function (item) {
+      return item && typeof item === 'object' && typeof item.id === 'string' && item.id;
+    });
+  }
+
+  function passkeySupported() {
+    return typeof window !== 'undefined' &&
+      !!window.PublicKeyCredential &&
+      typeof window.PublicKeyCredential.parseCreationOptionsFromJSON === 'function' &&
+      typeof window.PublicKeyCredential.parseRequestOptionsFromJSON === 'function' &&
+      typeof window.PublicKeyCredential.prototype.toJSON === 'function' &&
+      !!navigator.credentials &&
+      typeof navigator.credentials.create === 'function' &&
+      typeof navigator.credentials.get === 'function';
+  }
+
+  function isPasskeyCancel(error) {
+    return !!(error && (error.name === 'NotAllowedError' || error.name === 'AbortError'));
+  }
+
+  function syncPasskeyLoginUI() {
+    var btn = el('passkeyLoginBtn');
+    var hint = el('passkeyLoginHint');
+    if (!passkeySupported()) {
+      if (btn) {
+        btn.disabled = true;
+      }
+      if (hint) {
+        hint.textContent = '当前浏览器不支持通行密钥（WebAuthn），请保留管理密钥登录。';
+      }
+    }
+  }
+
+  function renderPasskeys(items) {
+    var list = el('passkeyList');
+    var statusBox = el('passkeyStatus');
+    clearNode(list);
+    state.passkeys = normalizePasskeys(items);
+    if (!state.passkeys.length) {
+      statusBox.textContent = '尚未注册通行密钥';
+      statusBox.hidden = false;
+      return;
+    }
+    statusBox.hidden = true;
+    statusBox.textContent = '';
+    state.passkeys.forEach(function (item) {
+      var card = make('article', 'resource-card');
+      var head = make('div', 'card-head');
+      var titleWrap = make('div');
+      titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名通行密钥'));
+      var badges = make('div', 'card-badges');
+      badges.appendChild(make('span', 'badge shared', '主空间'));
+      titleWrap.appendChild(badges);
+      head.appendChild(titleWrap);
+      card.appendChild(head);
+      var meta = make('dl', 'card-meta');
+      meta.appendChild(metaRow('密钥 ID', item.id || '—'));
+      meta.appendChild(metaRow('注册时间', formatTime(item.createdAt)));
+      card.appendChild(meta);
+      var actions = make('div', 'card-actions');
+      actions.appendChild(button('撤销通行密钥', 'danger', function () { revokePasskey(item); }));
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+  }
+
+  async function loadPasskeys(silent) {
+    if (state.space !== 'main') {
+      return;
+    }
+    var seq = state.seq.passkeySeq;
+    var statusBox = el('passkeyStatus');
+    if (!silent) {
+      statusBox.hidden = false;
+      statusBox.textContent = '正在加载通行密钥…';
+    }
+    state.loading.passkeys = true;
+    try {
+      var data = await request('/passkeys');
+      if (seq !== state.seq.passkeySeq) {
+        return;
+      }
+      state.loading.passkeys = false;
+      renderPasskeys(data);
+    } catch (error) {
+      if (seq !== state.seq.passkeySeq) {
+        return;
+      }
+      state.loading.passkeys = false;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      statusBox.textContent = '读取失败：' + describeError(error);
+      statusBox.hidden = false;
+    }
+  }
+
+  async function revokePasskey(item) {
+    if (!item || !item.id) {
+      return;
+    }
+    var errorBox = el('passkeyError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var ok = await askConfirm('确定撤销通行密钥“' + (item.name || item.id) + '”？撤销后该设备无法再用通行密钥登录。', '确认撤销');
+    if (!ok) {
+      return;
+    }
+    try {
+      await request('/passkeys/' + encodeURIComponent(item.id), { method: 'DELETE' });
+      showToast('通行密钥已撤销', 'success');
+      await loadPasskeys(true);
+    } catch (error) {
+      handleError(error, errorBox);
+    }
+  }
+
+  async function submitPasskeyRegister(event) {
+    event.preventDefault();
+    var errorBox = el('passkeyError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var name = el('passkeyName').value.trim();
+    var adminKey = el('passkeyAdminKey').value.trim();
+    // 重新输入的管理密钥读取后立即清空，仅用于本次注册请求，不保存到任何浏览器存储。
+    el('passkeyAdminKey').value = '';
+    if (!name) {
+      errorBox.textContent = '请填写通行密钥名称';
+      errorBox.hidden = false;
+      return;
+    }
+    if (!adminKey) {
+      errorBox.textContent = '请重新输入管理密钥';
+      errorBox.hidden = false;
+      return;
+    }
+    if (!passkeySupported()) {
+      errorBox.textContent = '当前浏览器不支持通行密钥（WebAuthn）';
+      errorBox.hidden = false;
+      return;
+    }
+    var btn = el('passkeyRegisterBtn');
+    btn.disabled = true;
+    try {
+      var begin = await request('/passkeys/register/begin', { method: 'POST', body: { name: name, key: adminKey } });
+      adminKey = '';
+      if (!begin || !begin.challengeId || !begin.publicKey) {
+        throw new ApiError(400, '服务端未返回有效的注册参数');
+      }
+      var options = window.PublicKeyCredential.parseCreationOptionsFromJSON(begin.publicKey);
+      var credential;
+      try {
+        credential = await navigator.credentials.create({ publicKey: options });
+      } catch (createError) {
+        if (isPasskeyCancel(createError)) {
+          errorBox.textContent = '已取消通行密钥注册';
+          errorBox.hidden = false;
+          return;
+        }
+        throw createError;
+      }
+      if (!credential || typeof credential.toJSON !== 'function') {
+        throw new ApiError(400, '浏览器未返回可用的通行密钥凭据');
+      }
+      await request('/passkeys/register/finish', {
+        method: 'POST',
+        body: { challengeId: begin.challengeId, credential: credential.toJSON() }
+      });
+      showToast('通行密钥已注册', 'success');
+      el('passkeyName').value = '';
+      await loadPasskeys(true);
+    } catch (error) {
+      if (isPasskeyCancel(error)) {
+        errorBox.textContent = '已取消通行密钥注册';
+        errorBox.hidden = false;
+        return;
+      }
+      handleError(error, errorBox);
+    } finally {
+      btn.disabled = false;
+      adminKey = '';
+    }
+  }
+
+  async function submitPasskeyLogin() {
+    clearAuthError();
+    var btn = el('passkeyLoginBtn');
+    if (!passkeySupported()) {
+      showAuthError('当前浏览器不支持通行密钥（WebAuthn），请保留管理密钥登录');
+      return;
+    }
+    btn.disabled = true;
+    var remember = !!(el('rememberLogin') && el('rememberLogin').checked);
+    try {
+      var begin = await request('/passkeys/login/begin', { method: 'POST', body: {}, skipSpace: true });
+      if (!begin || !begin.challengeId || !begin.publicKey) {
+        throw new ApiError(400, '服务端未返回有效的登录参数');
+      }
+      var options = window.PublicKeyCredential.parseRequestOptionsFromJSON(begin.publicKey);
+      var credential;
+      try {
+        credential = await navigator.credentials.get({ publicKey: options });
+      } catch (getError) {
+        if (isPasskeyCancel(getError)) {
+          showAuthError('已取消通行密钥登录');
+          return;
+        }
+        throw getError;
+      }
+      if (!credential || typeof credential.toJSON !== 'function') {
+        throw new ApiError(400, '浏览器未返回可用的通行密钥凭据');
+      }
+      await request('/passkeys/login/finish', {
+        method: 'POST',
+        body: { challengeId: begin.challengeId, credential: credential.toJSON(), remember: remember },
+        skipSpace: true
+      });
+      el('apiKeyInput').value = '';
+      await loadSpaces();
+      showWorkbench();
+    } catch (error) {
+      if (isPasskeyCancel(error)) {
+        showAuthError('已取消通行密钥登录');
+      } else if (error && error.status === 401) {
+        showAuthError(describeError(error));
+      } else {
+        handleError(error, el('authError'));
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function submitGeoLookup(event) {
+    event.preventDefault();
+    var errorBox = el('geoLookupError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    var ip = el('geoLookupIp').value.trim();
+    if (!ip) {
+      errorBox.textContent = '请输入 IP 地址';
+      errorBox.hidden = false;
+      return;
+    }
+    var seq = state.seq.geoLookupSeq;
+    var statusBox = el('geoLookupStatus');
+    var btn = el('geoLookupSubmitBtn');
+    btn.disabled = true;
+    statusBox.textContent = '正在查询…';
+    statusBox.hidden = false;
+    try {
+      var data = await request('/geo-lookup', { method: 'POST', body: { ip: ip } });
+      if (seq !== state.seq.geoLookupSeq) {
+        return;
+      }
+      state.geoLookup = data && typeof data === 'object' ? data : null;
+      renderGeoLookup(state.geoLookup);
+    } catch (error) {
+      if (seq !== state.seq.geoLookupSeq) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      statusBox.textContent = '查询失败';
+      statusBox.hidden = false;
+      handleError(error, errorBox);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderGeoLookup(data) {
+    var container = el('geoLookupResult');
+    var statusBox = el('geoLookupStatus');
+    clearNode(container);
+    if (!data || typeof data !== 'object') {
+      statusBox.textContent = '查询失败';
+      statusBox.hidden = false;
+      return;
+    }
+    if (!data.countryAvailable && !data.asnAvailable) {
+      statusBox.textContent = '本地 IP 数据库缺失，无法查询国家或 ASN（非出口实测）';
+      statusBox.hidden = false;
+      return;
+    }
+    if (data.found === false) {
+      statusBox.textContent = '本地数据库未收录该 IP（非出口实测）';
+      statusBox.hidden = false;
+      return;
+    }
+    statusBox.textContent = '查询完成（非出口实测，仅本地数据库归属）';
+    statusBox.hidden = false;
+    var asnText = data.asn !== undefined && data.asn !== null && data.asn !== '' ? String(data.asn) : (data.asnAvailable === false ? '数据库缺失' : '—');
+    container.appendChild(metricRow('查询 IP', data.ip || '—'));
+    container.appendChild(metricRow('国家代码', data.countryCode || (data.countryAvailable === false ? '数据库缺失' : '—')));
+    container.appendChild(metricRow('国家/地区', data.country || (data.countryAvailable === false ? '数据库缺失' : '—')));
+    container.appendChild(metricRow('ASN', asnText));
+    container.appendChild(metricRow('组织', data.organization || '—'));
+    container.appendChild(metricRow('数据库状态', '国家 ' + (data.countryAvailable ? '可用' : '缺失') + ' / ASN ' + (data.asnAvailable ? '可用' : '缺失')));
+  }
+
   async function loadSystem() {
     var errorBox = el('systemError');
     errorBox.hidden = true;
     errorBox.textContent = '';
+    loadNotifications();
     var results = await Promise.all([
       safeRequest('/status'),
       safeRequest('/metrics'),
@@ -2134,7 +3871,7 @@
     clearAuthError();
     updateSpaceUI();
     renderCounts();
-    switchView('subscriptions', true);
+    switchView('overview', true);
     el('main').focus();
   }
 
@@ -2214,6 +3951,7 @@
 
   function bindEvents() {
     el('authForm').addEventListener('submit', submitAuth);
+    el('passkeyLoginBtn').addEventListener('click', submitPasskeyLogin);
     el('toggleKeyBtn').addEventListener('click', toggleKeyVisibility);
     el('lockBtn').addEventListener('click', function () { lockSession(''); });
 
@@ -2241,6 +3979,11 @@
     }
 
     el('spaceSelect').addEventListener('change', switchSpace);
+    el('versionRefreshBtn').addEventListener('click', loadVersions);
+    el('versionsDialog').addEventListener('close', function () {
+      state.versions = null;
+      state.versionsSeq += 1;
+    });
 
     el('subSearchInput').addEventListener('input', function (event) {
       state.filters.subscriptions = event.target.value;
@@ -2285,6 +4028,20 @@
     el('tokenForm').addEventListener('submit', submitToken);
     el('tokenMode').addEventListener('change', syncTokenFields);
     el('tokenRefreshBtn').addEventListener('click', function () { loadTokens(false); });
+    el('sessionRefreshBtn').addEventListener('click', function () { loadSessions(false); });
+    el('apiTokenForm').addEventListener('submit', submitApiToken);
+    el('apiTokenKind').addEventListener('change', syncApiTokenResourceOptions);
+    el('apiTokenRefreshBtn').addEventListener('click', function () { loadApiTokens(false); });
+    el('accessLogRefreshBtn').addEventListener('click', function () { loadAccessLog(false); });
+    el('notifyForm').addEventListener('submit', submitNotifySettings);
+    el('notifyRefreshBtn').addEventListener('click', loadNotifications);
+    el('notifyClearWebhookBtn').addEventListener('click', function () { clearNotifyChannel('webhook'); });
+    el('notifyClearTelegramBtn').addEventListener('click', function () { clearNotifyChannel('telegram'); });
+    el('deviceHealthForm').addEventListener('submit', submitDeviceHealth);
+    el('deviceHealthRefreshBtn').addEventListener('click', loadDeviceHealth);
+    el('deviceHealthCopyBtn').addEventListener('click', function () { copyText(el('deviceHealthResultValue').value); });
+    el('apiTokenCopyBtn').addEventListener('click', function () { copyText(el('apiTokenResultValue').value); });
+    el('apiTokenRevokeBtn').addEventListener('click', function () { revokeApiToken(state.apiTokenIssued); });
     el('tokenCopyResultBtn').addEventListener('click', function () { copyText(el('tokenResultValue').value); });
     el('tokenRevokeResultBtn').addEventListener('click', function () { revokeToken(el('tokenResultValue').value, false); });
     el('revokeTokenBtn').addEventListener('click', function () { revokeToken(el('revokeTokenInput').value.trim(), false); });
@@ -2302,7 +4059,23 @@
       state.convertResult = '';
     });
 
+    el('overviewRefreshBtn').addEventListener('click', function () { loadOverview(false); });
+    var gotoButtons = document.querySelectorAll('[data-goto]');
+    for (var g = 0; g < gotoButtons.length; g += 1) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          switchView(btn.getAttribute('data-goto'), false);
+        });
+      })(gotoButtons[g]);
+    }
+    el('configCheckForm').addEventListener('submit', submitConfigCheck);
+    el('configCheckClearBtn').addEventListener('click', clearConfigCheck);
+
     el('systemRefreshBtn').addEventListener('click', loadSystem);
+    el('geoLookupForm').addEventListener('submit', submitGeoLookup);
+    el('geoLookupClearBtn').addEventListener('click', clearGeoLookup);
+    el('passkeyForm').addEventListener('submit', submitPasskeyRegister);
+    el('passkeyRefreshBtn').addEventListener('click', function () { loadPasskeys(false); });
     el('createBackupBtn').addEventListener('click', createBackup);
     el('downloadBackupBtn').addEventListener('click', function () {
       var rows = el('backupList').querySelectorAll('.backup-item');
@@ -2345,6 +4118,7 @@
 
   bindEvents();
   syncTokenFields();
+  syncPasskeyLoginUI();
   updateSpaceUI();
   restoreSession();
 })();

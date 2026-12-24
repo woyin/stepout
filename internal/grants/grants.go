@@ -28,8 +28,22 @@ const (
 	storeVersion = 1
 	// maxStoreBytes 限制读取的存储文件大小，避免异常文件耗尽内存。
 	maxStoreBytes = 64 << 20
+	// maxRecords 限制单次存储中的授权记录数量。
+	maxRecords = 100000
 	// tokenBytes 是自动生成令牌的随机字节数。
 	tokenBytes = 32
+	// idBytes 是自动生成非敏感授权 ID 的随机字节数。
+	idBytes = 16
+	// maxKindBytes 限制授权类别字段的字节长度。
+	maxKindBytes = 128
+	// maxNameBytes 限制授权对象名称字段的字节长度。
+	maxNameBytes = 256
+	// maxDeviceNameBytes 限制设备名称字段的字节长度。
+	maxDeviceNameBytes = 128
+	// maxTokenBytes 限制导入令牌明文的字节长度。
+	maxTokenBytes = 1024
+	// maxIDBytes 限制授权 ID 字段的字节长度。
+	maxIDBytes = 128
 )
 
 // Grant 描述一条限次令牌授权记录。
@@ -46,16 +60,25 @@ type Grant struct {
 	Used int `json:"used"`
 	// Expires 是过期时间（Unix 秒时间戳），0 表示永不过期。
 	Expires int64 `json:"expires"`
+	// ID 是与令牌相互独立的随机非敏感授权 ID。
+	ID string `json:"id"`
+	// DeviceName 是调用方可选提供的设备名称。
+	DeviceName string `json:"deviceName"`
+	// LastUsedAt 是最近一次成功访问的 Unix 秒时间戳，0 表示尚未成功访问。
+	LastUsedAt int64 `json:"lastUsedAt"`
 }
 
 // record 是磁盘与内存中保存的授权记录，仅保存令牌摘要而不保存明文。
 type record struct {
-	Kind    string `json:"kind"`
-	Name    string `json:"name"`
-	Digest  string `json:"digest"`
-	Count   int    `json:"count"`
-	Used    int    `json:"used"`
-	Expires int64  `json:"expires"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Digest     string `json:"digest"`
+	Count      int    `json:"count"`
+	Used       int    `json:"used"`
+	Expires    int64  `json:"expires"`
+	ID         string `json:"id,omitempty"`
+	DeviceName string `json:"deviceName,omitempty"`
+	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
 }
 
 // diskFile 是授权存储的磁盘文件结构。
@@ -88,6 +111,9 @@ func Open(dir string) (*Store, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
+	if err := s.ensureIDs(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -102,19 +128,27 @@ func (s *Store) Issue(g Grant) (Grant, error) {
 	if err != nil {
 		return Grant{}, err
 	}
+	id, err := s.chooseID(g.ID)
+	if err != nil {
+		return Grant{}, err
+	}
 	rec := &record{
-		Kind:    g.Kind,
-		Name:    g.Name,
-		Digest:  hashToken(token),
-		Count:   g.Count,
-		Used:    g.Used,
-		Expires: g.Expires,
+		Kind:       g.Kind,
+		Name:       g.Name,
+		Digest:     hashToken(token),
+		Count:      g.Count,
+		Used:       g.Used,
+		Expires:    g.Expires,
+		ID:         id,
+		DeviceName: g.DeviceName,
+		LastUsedAt: g.LastUsedAt,
 	}
 	if err := s.insertLocked(rec); err != nil {
 		return Grant{}, err
 	}
 	result := g
 	result.Token = token
+	result.ID = id
 	return result, nil
 }
 
@@ -129,13 +163,16 @@ func (s *Store) Consume(kind, name, token string) bool {
 	if !ok || rec.Kind != kind || rec.Name != name {
 		return false
 	}
-	if !usable(rec, time.Now().Unix()) {
+	now := time.Now().Unix()
+	if !usable(rec, now) {
 		return false
 	}
-	oldUsed := rec.Used
+	oldUsed, oldLastUsed := rec.Used, rec.LastUsedAt
 	rec.Used++
+	rec.LastUsedAt = now
 	if err := s.persistLocked(); err != nil {
 		rec.Used = oldUsed
+		rec.LastUsedAt = oldLastUsed
 		return false
 	}
 	return true
@@ -161,6 +198,35 @@ func (s *Store) Revoke(token string) error {
 	return nil
 }
 
+// RevokeByID 按独立授权 ID 吊销记录；ID 不存在时返回错误。
+func (s *Store) RevokeByID(id string) error {
+	if id == "" {
+		return errors.New("grants: 授权 ID 不能为空")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	digest, rec := s.findByIDLocked(id)
+	if rec == nil {
+		return errors.New("grants: 授权 ID 不存在")
+	}
+	delete(s.grants, digest)
+	if err := s.persistLocked(); err != nil {
+		s.grants[digest] = rec
+		return err
+	}
+	return nil
+}
+
+// findByIDLocked 在持锁状态下按授权 ID 查找记录的摘要与指针。
+func (s *Store) findByIDLocked(id string) (string, *record) {
+	for digest, rec := range s.grants {
+		if rec.ID == id {
+			return digest, rec
+		}
+	}
+	return "", nil
+}
+
 // List 返回所有授权的脱敏副本，Token 字段始终为空且不暴露内部状态。
 func (s *Store) List() []Grant {
 	s.mu.Lock()
@@ -168,11 +234,14 @@ func (s *Store) List() []Grant {
 	out := make([]Grant, 0, len(s.grants))
 	for _, rec := range s.grants {
 		out = append(out, Grant{
-			Kind:    rec.Kind,
-			Name:    rec.Name,
-			Count:   rec.Count,
-			Used:    rec.Used,
-			Expires: rec.Expires,
+			Kind:       rec.Kind,
+			Name:       rec.Name,
+			Count:      rec.Count,
+			Used:       rec.Used,
+			Expires:    rec.Expires,
+			ID:         rec.ID,
+			DeviceName: rec.DeviceName,
+			LastUsedAt: rec.LastUsedAt,
 		})
 	}
 	sortGrants(out)
@@ -181,11 +250,31 @@ func (s *Store) List() []Grant {
 
 // validateNewGrant 校验新授权参数的合法性。
 func validateNewGrant(g Grant) error {
-	if g.Count < 0 || g.Used < 0 || g.Expires < 0 {
-		return errors.New("grants: 次数与过期时间不能为负数")
+	if g.Count < 0 || g.Used < 0 || g.Expires < 0 || g.LastUsedAt < 0 {
+		return errors.New("grants: 次数与时间不能为负数")
 	}
 	if g.Count > 0 && g.Used > g.Count {
 		return errors.New("grants: 已用次数不能超过总次数")
+	}
+	if err := validateFieldSizes(g.Kind, g.Name, g.DeviceName, g.Token, g.ID); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateFieldSizes 校验授权文本字段的字节长度上限。
+func validateFieldSizes(kind, name, deviceName, token, id string) error {
+	if len(kind) > maxKindBytes || len(name) > maxNameBytes {
+		return errors.New("grants: 授权类别或名称超过长度限制")
+	}
+	if len(deviceName) > maxDeviceNameBytes {
+		return errors.New("grants: 设备名称超过长度限制")
+	}
+	if len(token) > maxTokenBytes {
+		return errors.New("grants: 令牌超过长度限制")
+	}
+	if len(id) > maxIDBytes {
+		return errors.New("grants: 授权 ID 超过长度限制")
 	}
 	return nil
 }
@@ -210,6 +299,26 @@ func (s *Store) chooseToken(provided string) (string, error) {
 	return "", errors.New("grants: 无法生成唯一随机令牌")
 }
 
+// chooseID 在调用方提供 ID 时校验唯一性，否则生成独立随机授权 ID。
+func (s *Store) chooseID(provided string) (string, error) {
+	if provided != "" {
+		if _, rec := s.findByIDLocked(provided); rec != nil {
+			return "", errors.New("grants: 授权 ID 已存在")
+		}
+		return provided, nil
+	}
+	for i := 0; i < 8; i++ {
+		id, err := randomID()
+		if err != nil {
+			return "", err
+		}
+		if _, rec := s.findByIDLocked(id); rec == nil {
+			return id, nil
+		}
+	}
+	return "", errors.New("grants: 无法生成唯一授权 ID")
+}
+
 // randomToken 生成 URL 安全的随机令牌字符串。
 func randomToken() (string, error) {
 	buf := make([]byte, tokenBytes)
@@ -219,8 +328,20 @@ func randomToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// randomID 生成 URL 安全的随机非敏感授权 ID。
+func randomID() (string, error) {
+	buf := make([]byte, idBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("grants: 生成授权 ID 失败: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
 // insertLocked 在持锁状态下插入记录并持久化，失败时回滚内存状态。
 func (s *Store) insertLocked(rec *record) error {
+	if len(s.grants) >= maxRecords {
+		return errors.New("grants: 授权记录数量超过上限")
+	}
 	s.grants[rec.Digest] = rec
 	if err := s.persistLocked(); err != nil {
 		delete(s.grants, rec.Digest)
@@ -289,19 +410,71 @@ func (s *Store) decode(r io.Reader) error {
 	if err := json.Unmarshal(data, &df); err != nil {
 		return fmt.Errorf("grants: 解析存储文件失败: %w", err)
 	}
+	if err := validateDiskFile(&df); err != nil {
+		return err
+	}
+	return s.loadRecords(df.Grants)
+}
+
+// validateDiskFile 校验存储文件版本与记录数量上限。
+func validateDiskFile(df *diskFile) error {
 	if df.Version != 0 && df.Version != storeVersion {
 		return fmt.Errorf("grants: 不支持的存储版本 %d", df.Version)
 	}
-	for _, rec := range df.Grants {
+	if len(df.Grants) > maxRecords {
+		return errors.New("grants: 存储记录数量超过上限")
+	}
+	return nil
+}
+
+// loadRecords 校验记录唯一性并写入内存索引。
+func (s *Store) loadRecords(records []*record) error {
+	ids := make(map[string]struct{}, len(records))
+	for _, rec := range records {
 		if err := validateRecord(rec); err != nil {
 			return err
 		}
 		if _, dup := s.grants[rec.Digest]; dup {
 			return errors.New("grants: 存储中存在重复令牌摘要")
 		}
+		if err := addRecordID(ids, rec); err != nil {
+			return err
+		}
 		s.grants[rec.Digest] = rec
 	}
 	return nil
+}
+
+// addRecordID 检查授权 ID 是否重复并登记到已用集合。
+func addRecordID(ids map[string]struct{}, rec *record) error {
+	if rec.ID == "" {
+		return nil
+	}
+	if _, dup := ids[rec.ID]; dup {
+		return errors.New("grants: 存储中存在重复授权 ID")
+	}
+	ids[rec.ID] = struct{}{}
+	return nil
+}
+
+// ensureIDs 为旧版缺失授权 ID 的记录补发随机 ID 并原子持久化迁移结果。
+func (s *Store) ensureIDs() error {
+	changed := false
+	for _, rec := range s.grants {
+		if rec.ID != "" {
+			continue
+		}
+		id, err := s.chooseID("")
+		if err != nil {
+			return err
+		}
+		rec.ID = id
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return s.persistLocked()
 }
 
 // validateRecord 校验单条持久化记录字段是否合法。
@@ -309,13 +482,13 @@ func validateRecord(rec *record) error {
 	if rec == nil || rec.Digest == "" {
 		return errors.New("grants: 存储记录缺少令牌摘要")
 	}
-	if rec.Count < 0 || rec.Used < 0 || rec.Expires < 0 {
+	if rec.Count < 0 || rec.Used < 0 || rec.Expires < 0 || rec.LastUsedAt < 0 {
 		return errors.New("grants: 存储记录包含负数")
 	}
 	if rec.Count > 0 && rec.Used > rec.Count {
 		return errors.New("grants: 存储记录已用次数超过总次数")
 	}
-	return nil
+	return validateFieldSizes(rec.Kind, rec.Name, rec.DeviceName, "", rec.ID)
 }
 
 // persistLocked 在持锁状态下将当前记录同步原子写入磁盘。
@@ -341,6 +514,9 @@ func (s *Store) persistLocked() error {
 
 // encodeLocked 将持锁状态编码为磁盘格式的 JSON 数据。
 func (s *Store) encodeLocked() ([]byte, error) {
+	if len(s.grants) > maxRecords {
+		return nil, errors.New("grants: 授权记录数量超过上限")
+	}
 	df := diskFile{Version: storeVersion, Grants: make([]*record, 0, len(s.grants))}
 	for _, rec := range s.grants {
 		df.Grants = append(df.Grants, rec)
@@ -351,6 +527,9 @@ func (s *Store) encodeLocked() ([]byte, error) {
 	data, err := json.Marshal(df)
 	if err != nil {
 		return nil, fmt.Errorf("grants: 编码存储数据失败: %w", err)
+	}
+	if len(data) > maxStoreBytes {
+		return nil, errors.New("grants: 编码后的存储数据超过大小限制")
 	}
 	return data, nil
 }
