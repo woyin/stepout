@@ -1,7 +1,6 @@
 package server
 
 import (
-	"crypto/subtle"
 	"errors"
 	"github.com/script-hub-org/script-hub/internal/manager"
 	"github.com/script-hub-org/script-hub/internal/studio"
@@ -100,21 +99,14 @@ func (s *Server) studioRoute(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// privateAPI 拒绝来自其他域的管理请求，旧接口继续单独校验密钥。
+// privateAPI 拒绝来自其他域的管理请求，先分发认证接口再校验凭证。
 func (s *Server) privateAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if ok && token != "" {
-		if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.ManagerBackendKey)) == 1 {
-			if s.handleMainPrivate(w, r) {
-				return
-			}
-		}
-		key, _, secondary := s.spaceSnapshot()
-		if secondary != nil && key != "" && subtle.ConstantTimeCompare([]byte(token), []byte(key)) == 1 {
-			secondary.Studio(w, r)
-			return
-		}
+	if s.handleAuthRoute(w, r) {
+		return
+	}
+	if s.authenticatePrivate(w, r) {
+		return
 	}
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }

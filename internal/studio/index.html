@@ -22,19 +22,24 @@
           <h1 id="authTitle">Stepout 管理工作台</h1>
         </div>
       </div>
-      <p class="auth-lead">输入管理密钥登录，统一管理订阅、组合、文件、规则转换、分享与备份。</p>
+      <p class="auth-lead">输入管理密钥登录，统一管理订阅、组合、文件、规则转换、分享与备份。登录使用 HttpOnly 安全会话 Cookie 保存登录状态。</p>
       <form id="authForm" class="auth-form" autocomplete="off">
         <label class="field-label" for="apiKeyInput">管理密钥</label>
         <div class="secret-row">
           <input id="apiKeyInput" class="input" type="password" name="api-key" placeholder="请输入管理密钥" autocomplete="off" autocapitalize="off" spellcheck="false" required>
           <button id="toggleKeyBtn" class="btn ghost" type="button" aria-label="显示或隐藏管理密钥">显示</button>
         </div>
+        <label class="field-label" for="rememberLogin">
+          <input id="rememberLogin" type="checkbox" checked>
+          保持登录 30 天
+        </label>
         <p id="authError" class="form-error" role="alert" hidden></p>
         <button id="authSubmit" class="btn primary btn-block" type="submit">进入工作台</button>
       </form>
       <ul class="auth-points">
-        <li>密钥仅保存在当前标签页内存中，刷新或退出即清除。</li>
-        <li>密钥不会出现在浏览器地址栏或本地存储中。</li>
+        <li>勾选「保持登录 30 天」后，会话 Cookie 由服务端以 HttpOnly 安全方式下发，刷新页面或重启浏览器 30 天内无需重复输入密钥。</li>
+        <li>未勾选时仅在当前浏览器会话内有效，关闭浏览器后自动失效；点击退出立即清除会话 Cookie。</li>
+        <li>密钥不会出现在浏览器地址栏、前端存储或页面脚本可读的 Cookie 中。</li>
       </ul>
       <footer class="auth-footer">
         <a class="text-link" href="/">前往规则转换</a>

@@ -156,3 +156,35 @@ func TestAssetsWave3Workbench(t *testing.T) {
 		}
 	}
 }
+
+// TestAssetsWave5SessionAuth 验证登录页保持登录选项、Cookie 会话接口与后端地址构造约定。
+func TestAssetsWave5SessionAuth(t *testing.T) {
+	page := string(indexHTML)
+	for _, want := range []string{"id=\"rememberLogin\"", "checked", "保持登录 30 天", "HttpOnly", "安全会话 Cookie", "立即清除"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("登录页缺少保持登录约定 %q", want)
+		}
+	}
+	script := string(studioJS)
+	for _, want := range []string{
+		"credentials: 'same-origin'",
+		"/auth/login",
+		"/auth/logout",
+		"remember",
+		"backendUrlPath",
+		"main.backendUrlPath",
+		"substore",
+		"/spaces",
+		"restoreSession",
+		"location.origin",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少会话认证约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"document.cookie", "localStorage", "sessionStorage"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("脚本不应直接操作浏览器存储 %q", forbidden)
+		}
+	}
+}

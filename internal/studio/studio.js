@@ -35,7 +35,7 @@
   var state = {
     key: '',
     space: 'main',
-    spaces: { available: false, key: '', raw: null, error: '' },
+    spaces: { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' },
     view: 'subscriptions',
     items: { subscriptions: [], collections: [], files: [], tokens: [] },
     loading: { subscriptions: false, collections: false, files: false, tokens: false },
@@ -463,15 +463,30 @@
         available = false;
       }
     }
+    var main = raw.main && typeof raw.main === 'object' ? raw.main : {};
     var key = firstString(info && info.key, info && info.substoreKey, info && info.secret, raw.substoreKey, raw.key);
-    return { available: available, key: key, raw: raw, error: '' };
+    var mainPath = firstString(main.backendUrlPath, raw.mainBackendUrlPath);
+    var subPath = firstString(sub && sub.backendUrlPath, raw.substoreBackendUrlPath, info && info !== raw ? info.backendUrlPath : '');
+    return { available: available, key: key, raw: raw, mainPath: mainPath, subPath: subPath, error: '' };
   }
 
-  function currentBackendKey() {
-    if (state.space === 'substore' && state.spaces.key) {
-      return state.spaces.key;
+  function buildBackendURL(path) {
+    var rawPath = typeof path === 'string' ? path.trim() : '';
+    if (!rawPath) {
+      return '';
     }
-    return state.key;
+    var cleaned = rawPath.replace(/\/+$/, '');
+    if (cleaned.slice(-4) === '/api') {
+      cleaned = cleaned.slice(0, -4);
+    }
+    cleaned = cleaned.replace(/\/+$/, '');
+    if (!cleaned) {
+      return location.origin + '/';
+    }
+    if (cleaned.charAt(0) !== '/') {
+      cleaned = '/' + cleaned;
+    }
+    return location.origin + cleaned;
   }
 
   function updateSpaceUI() {
@@ -508,8 +523,8 @@
     }
     var backendInput = el('backendUrlInput');
     if (backendInput) {
-      var key = currentBackendKey();
-      backendInput.value = key ? location.origin + '/' + key : location.origin + '/';
+      var rawPath = state.space === 'substore' ? state.spaces.subPath : state.spaces.mainPath;
+      backendInput.value = buildBackendURL(rawPath) || (location.origin + '/');
     }
   }
 
@@ -522,7 +537,7 @@
         lockSession(describeError(error));
         return;
       }
-      state.spaces = { available: false, key: '', raw: null, error: describeError(error) };
+      state.spaces = { available: false, key: '', raw: null, mainPath: '', subPath: '', error: describeError(error) };
     }
     updateSpaceUI();
   }
@@ -555,10 +570,19 @@
     }
   }
 
-  function lockSession(message) {
+  async function logoutSession() {
+    try {
+      await request('/auth/logout', { method: 'POST', skipSpace: true });
+    } catch (ignored) {
+      // 退出时即使会话已失效也继续清理本地界面状态
+    }
+  }
+
+  async function lockSession(message) {
+    await logoutSession();
     state.key = '';
     state.space = 'main';
-    state.spaces = { available: false, key: '', raw: null, error: '' };
+    state.spaces = { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' };
     resetData();
     closeAllDialogs();
     state.confirm = null;
@@ -2104,6 +2128,16 @@
     }
   }
 
+  function showWorkbench() {
+    el('authView').hidden = true;
+    el('appView').hidden = false;
+    clearAuthError();
+    updateSpaceUI();
+    renderCounts();
+    switchView('subscriptions', true);
+    el('main').focus();
+  }
+
   async function submitAuth(event) {
     event.preventDefault();
     var raw = el('apiKeyInput').value.trim();
@@ -2115,33 +2149,39 @@
     var submit = el('authSubmit');
     submit.disabled = true;
     submit.textContent = '正在验证…';
-    state.key = raw;
+    var remember = !!(el('rememberLogin') && el('rememberLogin').checked);
+    state.key = '';
     state.space = 'main';
     try {
-      var rows = await request('/subscriptions', { skipSpace: true });
-      state.items.subscriptions = normalizeList(rows);
-      state.items.files = [];
-      state.items.collections = [];
-      state.items.tokens = [];
-      state.loading = { subscriptions: false, collections: false, files: false, tokens: false };
+      await request('/auth/login', {
+        method: 'POST',
+        body: { key: raw, remember: remember },
+        skipSpace: true
+      });
       el('apiKeyInput').value = '';
-      el('authView').hidden = true;
-      el('appView').hidden = false;
       await loadSpaces();
-      updateSpaceUI();
-      renderCounts();
-      switchView('subscriptions', true);
-      el('main').focus();
+      showWorkbench();
     } catch (error) {
-      state.key = '';
       if (error && error.status === 401) {
-        lockSession(describeError(error));
+        showAuthError(describeError(error));
       } else {
         handleError(error, el('authError'));
       }
     } finally {
       submit.disabled = false;
       submit.textContent = '进入工作台';
+    }
+  }
+
+  async function restoreSession() {
+    try {
+      var data = await request('/spaces', { skipSpace: true });
+      state.key = '';
+      state.space = 'main';
+      state.spaces = normalizeSpaces(data);
+      showWorkbench();
+    } catch (ignored) {
+      // 无有效会话时停留在登录页
     }
   }
 
@@ -2306,4 +2346,5 @@
   bindEvents();
   syncTokenFields();
   updateSpaceUI();
+  restoreSession();
 })();
