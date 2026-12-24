@@ -83,10 +83,6 @@ func (h *Handler) Studio(w http.ResponseWriter, r *http.Request) {
 		h.configCheck(w, r)
 		return
 	}
-	if r.URL.Path == "/api/v1/geo-lookup" {
-		h.geoLookup(w, r)
-		return
-	}
 	if r.URL.Path == "/api/v1/notifications" {
 		h.notificationsAPI(w, r)
 		return

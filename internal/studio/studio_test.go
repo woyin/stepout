@@ -142,7 +142,7 @@ func TestAssetsWave3Workbench(t *testing.T) {
 		"/collections", "/collection/", "/download/collection/",
 		"/sub/flow/", "/api/convert", "/tokens", "/token/",
 		"/status", "/metrics", "/backup-status", "/backups", "/restore",
-		"/gist/", "兼容后端地址",
+		"/gist/", "后端地址",
 		"include", "exclude", "rename", "deduplicate", "sort",
 		"intervalSeconds", "targets", "enabled",
 	} {
@@ -446,25 +446,29 @@ func TestAssetsWave11OverviewConfigCheckAndNameTemplate(t *testing.T) {
 	}
 }
 
-// TestAssetsWave13GeoLookupAndPasskeys 验证 D5 的本地 IP 归属查询与通行密钥前端契约。
-func TestAssetsWave13GeoLookupAndPasskeys(t *testing.T) {
+// TestStudioNavigation 验证工作台直接提供转换功能，页面和脚本均已移除归属查询。
+func TestStudioNavigation(t *testing.T) {
+	assets := string(indexHTML) + string(studioJS) + string(studioCSS)
+	for _, unwanted := range []string{"旧版独立转换页", "复制兼容链接", "兼容后端地址", "geoLookup", "/geo-lookup", "geo-result-list"} {
+		if strings.Contains(assets, unwanted) {
+			t.Errorf("工作台仍包含 %q", unwanted)
+		}
+	}
+	for _, want := range []string{`data-view="convert"`, "复制转换链接", "复制后端地址"} {
+		if !strings.Contains(string(indexHTML), want) {
+			t.Errorf("缺少入口 %q", want)
+		}
+	}
+}
+
+// TestPasskeyAssets 验证通行密钥前端契约。
+func TestPasskeyAssets(t *testing.T) {
 	page := string(indexHTML)
 	for _, want := range []string{
 		`id="passkeyLoginBtn"`,
 		`id="passkeyLoginHint"`,
 		"使用通行密钥登录",
 		"保留管理密钥登录",
-		`id="geoLookupPanel"`,
-		`id="geoLookupForm"`,
-		`id="geoLookupIp"`,
-		`id="geoLookupError"`,
-		`id="geoLookupSubmitBtn"`,
-		`id="geoLookupClearBtn"`,
-		`id="geoLookupStatus"`,
-		`id="geoLookupResult"`,
-		"本地 IP 归属查询",
-		"非出口实测",
-		"数据库缺失",
 		`id="passkeyPanel"`,
 		`id="passkeyForm"`,
 		`id="passkeyName"`,
@@ -487,17 +491,6 @@ func TestAssetsWave13GeoLookupAndPasskeys(t *testing.T) {
 	}
 	script := string(studioJS)
 	for _, want := range []string{
-		"/geo-lookup",
-		"submitGeoLookup",
-		"renderGeoLookup",
-		"clearGeoLookup",
-		"countryAvailable",
-		"asnAvailable",
-		"countryCode",
-		"organization",
-		"found",
-		"本地 IP 数据库缺失",
-		"非出口实测",
 		"/passkeys",
 		"/passkeys/register/begin",
 		"/passkeys/register/finish",
@@ -536,7 +529,7 @@ func TestAssetsWave13GeoLookupAndPasskeys(t *testing.T) {
 		}
 	}
 	css := string(studioCSS)
-	for _, want := range []string{".auth-divider", ".geo-result-list"} {
+	for _, want := range []string{".auth-divider"} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("样式缺少第 13 批约定 %q", want)
 		}

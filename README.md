@@ -267,10 +267,9 @@ go test -race ./internal/manager -run 'TestDeviceHealth'
 go test -race ./internal/manager -run 'TestNotifications'
 ```
 
-## 通行密钥、IP 归属与版本比较
+## 通行密钥与版本比较
 
 - 在「我的与系统」注册通行密钥时，主管理员需重新输入管理密钥。登录页可选择浏览器或系统认证器，原密钥仍可用于登录和恢复。生产环境需通过 HTTPS 访问 `STEPOUT_HOST` 指定的域名。通行密钥绑定域名和当前主密钥，换域名或轮换主密钥后需重新注册。撤销通行密钥后，如需让已登录设备下线，请在登录设备列表中撤销相应会话。
-- IP 查询仅接受单个 IPv4 或 IPv6 地址。把有使用许可的 MMDB 文件放入 `<MANAGER_DATA_DIR>/main/geo/` 或 `<MANAGER_DATA_DIR>/substore/geo/`，分别命名为 `country.mmdb` 和 `asn.mmdb`，每个最大 64 MiB。两个库均可选，服务不会自动下载。结果只说明数据库记录的归属，不能据此推断实际出口或访问质量。
 - 在订阅或文件的「历史」中点「比较差异」。工作台显示变化字段及去掉相同首尾行后的正文区间大小。中间未变化的行也可能计入区间。恢复前请核对版本，若当前资源已变化，请刷新历史后重试。
 
 ## Fly.io 部署

@@ -44,6 +44,17 @@ func ask(t *testing.T, h http.Handler, host, method, path, key, body string, cod
 	}
 	return w.Body.String()
 }
+
+// TestRemovedLookup 验证两个空间均不再提供归属查询，已有页面地址仍可直接打开。
+func TestRemovedLookup(t *testing.T) {
+	s := openApp(t, managerConfig(t))
+	ask(t, s, adminSite, "GET", "/", "", "", http.StatusOK)
+	ask(t, s, adminSite, "GET", "/manage/"+managerTestKey+"/", "", "", http.StatusOK)
+	for _, key := range []string{managerTestKey, altKey} {
+		ask(t, s, adminSite, "POST", "/api/v1/geo-lookup", key, `{"ip":"192.0.2.1"}`, http.StatusNotFound)
+	}
+}
+
 func TestStepoutIsolatesSites(t *testing.T) {
 	s := openApp(t, managerConfig(t))
 	ask(t, s, adminSite, "GET", "/studio/", "", "", 200)

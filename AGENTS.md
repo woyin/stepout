@@ -142,10 +142,9 @@
 - **通知触发范围（仅已实现）**：刷新连续失败达到阈值时发送 `refresh_failed`，恢复后发送 `refresh_recovered`。订阅刷新成功时复用缓存中的流量信息，剩余流量不超过 10% 时发送 `flow_low`，到期时间在 3 天内或已过期时发送 `flow_expiring`。后两类按资源、事件和 UTC 日期在内存中去重，缺少相应数据时跳过。设备上报不触发通知。消息包含事件、资源短 ID、失败次数和时间，流量与到期提醒分别附带 `remainingPercent` 和 `expiresInDays`，不含资源名、URL、密钥或原始错误。内存去重上限 256、队列长度 8、非阻塞丢弃满队列、网络失败不重试且不影响刷新；出站使用 SSRF 防护传输、5 秒超时、禁止重定向、响应读取上限 4096 字节。
 - **维护测试命令**：`go test -race ./internal/manager -run 'TestDeviceHealth'`、`go test -race ./internal/manager -run 'TestNotifications'`；提交前仍运行 `./scripts/check-quality.sh`。
 
-### 3.5 通行密钥、IP 查询和版本比较
+### 3.5 通行密钥和版本比较
 
 - `GET /api/v1/passkeys` 和 `DELETE /api/v1/passkeys/{id}` 限主管理员。`POST /api/v1/passkeys/{register|login}/{begin|finish}` 走 WebAuthn，注册需主权限并重新校验管理密钥，登录成功复用会话。必须保留固定 RP、严格 Origin、用户验证和一次性挑战。最多 32 条，存于 `stepout-passkeys.json`。
-- `POST /api/v1/geo-lookup` 接收 `{ip}`，仅按当前空间读取 `geo/country.mmdb` 和 `geo/asn.mmdb`，不得把地址发往第三方。缺库时检查 `countryAvailable` 和 `asnAvailable`。
 - `GET /api/v1/{subscriptions|files}/{id}/versions/{version}/diff` 返回当前 ETag 和 `{changedFields,addedLines,removedLines}`。字段名限白名单。行数表示历史至当前去掉共同首尾后的变化区间。禁止回显正文和凭据，恢复仍须 If-Match。
 
 ## 4. 质量门禁（必须遵守）

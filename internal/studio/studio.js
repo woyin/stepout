@@ -22,7 +22,7 @@
     files: { title: '文件管理', subtitle: '管理本地文本与远程文件，支持预览、导出与基础分享。' },
     convert: { title: '规则与重写转换', subtitle: '在线将 Quantumult X、Surge、Loon、Stash 规则集或重写模块转换为目标客户端格式。' },
     tokens: { title: '分享与令牌', subtitle: '签发 sub / col / file 限次或限时令牌，查看授权列表并撤销令牌。' },
-    system: { title: '我的与系统', subtitle: '查看运行状态、备份与恢复、Gist 同步，以及管理兼容后端地址和 Sub-Store 独立空间密钥。' }
+    system: { title: '我的与系统', subtitle: '查看运行状态，管理备份、同步、后端地址和空间密钥。' }
   };
   var VIEW_SECTIONS = {
     overview: 'viewOverview',
@@ -47,9 +47,8 @@
     deviceHealth: [],
     deviceHealthIssued: null,
     passkeys: [],
-    geoLookup: null,
     loading: { subscriptions: false, collections: false, files: false, tokens: false, sessions: false, apiTokens: false, accessLog: false, deviceHealth: false, passkeys: false },
-    seq: { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: 0, apiTokenSeq: 0, accessLogSeq: 0, notifySeq: 0, deviceHealthSeq: 0, passkeySeq: 0, geoLookupSeq: 0 },
+    seq: { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: 0, apiTokenSeq: 0, accessLogSeq: 0, notifySeq: 0, deviceHealthSeq: 0, passkeySeq: 0 },
     filters: { subscriptions: '', files: '' },
     editing: null,
     collectionEditing: null,
@@ -658,27 +657,6 @@
     }
   }
 
-  function clearGeoLookup() {
-    var input = el('geoLookupIp');
-    if (input) {
-      input.value = '';
-    }
-    var error = el('geoLookupError');
-    if (error) {
-      error.textContent = '';
-      error.hidden = true;
-    }
-    var status = el('geoLookupStatus');
-    if (status) {
-      status.textContent = '尚未查询';
-      status.hidden = false;
-    }
-    var result = el('geoLookupResult');
-    if (result) {
-      clearNode(result);
-    }
-  }
-
   function resetData() {
     resetVersionsState();
     state.items = { subscriptions: [], collections: [], files: [], tokens: [] };
@@ -688,7 +666,6 @@
     state.notifications = { enabled: false, webhookConfigured: false, telegramConfigured: false, threshold: 3 };
     state.deviceHealth = [];
     state.passkeys = [];
-    state.geoLookup = null;
     // 跨空间异步隔离：切换空间或退出时递增序号，丢弃旧空间尚未返回的响应。
     var prevApiTokenSeq = state.seq.apiTokenSeq || 0;
     var prevAccessLogSeq = state.seq.accessLogSeq || 0;
@@ -696,9 +673,8 @@
     var prevNotifySeq = state.seq.notifySeq || 0;
     var prevDeviceHealthSeq = state.seq.deviceHealthSeq || 0;
     var prevPasskeySeq = state.seq.passkeySeq || 0;
-    var prevGeoLookupSeq = state.seq.geoLookupSeq || 0;
     state.loading = { subscriptions: false, collections: false, files: false, tokens: false, sessions: false, apiTokens: false, accessLog: false, deviceHealth: false, passkeys: false };
-    state.seq = { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: prevOverviewSeq + 1, apiTokenSeq: prevApiTokenSeq + 1, accessLogSeq: prevAccessLogSeq + 1, notifySeq: prevNotifySeq + 1, deviceHealthSeq: prevDeviceHealthSeq + 1, passkeySeq: prevPasskeySeq + 1, geoLookupSeq: prevGeoLookupSeq + 1 };
+    state.seq = { subscriptions: 0, collections: 0, files: 0, tokens: 0, sessions: 0, overview: prevOverviewSeq + 1, apiTokenSeq: prevApiTokenSeq + 1, accessLogSeq: prevAccessLogSeq + 1, notifySeq: prevNotifySeq + 1, deviceHealthSeq: prevDeviceHealthSeq + 1, passkeySeq: prevPasskeySeq + 1 };
     state.filters = { subscriptions: '', files: '' };
     state.editing = null;
     state.collectionEditing = null;
@@ -712,7 +688,6 @@
     clearNotifySensitive();
     clearDeviceHealthSensitive();
     clearPasskeySensitive();
-    clearGeoLookup();
     renderCounts();
     var ids = ['subList', 'colList', 'fileList', 'tokenList', 'sessionList', 'apiTokenList', 'accessLogList', 'deviceHealthList', 'passkeyList', 'overviewCounts', 'overviewLastRefresh', 'overviewMetrics', 'overviewIssues', 'configCheckIssues'];
     for (var i = 0; i < ids.length; i += 1) {
@@ -1453,7 +1428,7 @@
       var fields = diff.changedFields || [];
       output.textContent = fields.length ? '与当前版本不同的字段有' + fields.join('、') + '。' : '配置相同。';
       if (diff.addedLines || diff.removedLines) {
-        output.textContent += '正文变化区间从旧版的 ' + diff.removedLines + ' 行变为当前的 ' + diff.addedLines + ' 行。';
+        output.textContent += '正文变化区间从所选版本的 ' + diff.removedLines + ' 行变为当前的 ' + diff.addedLines + ' 行。';
       }
     } catch (error) {
       if (state.versions === ctx && seq === state.versionsSeq) output.textContent = describeError(error);
@@ -3582,76 +3557,6 @@
     }
   }
 
-  async function submitGeoLookup(event) {
-    event.preventDefault();
-    var errorBox = el('geoLookupError');
-    errorBox.hidden = true;
-    errorBox.textContent = '';
-    var ip = el('geoLookupIp').value.trim();
-    if (!ip) {
-      errorBox.textContent = '请输入 IP 地址';
-      errorBox.hidden = false;
-      return;
-    }
-    var seq = state.seq.geoLookupSeq;
-    var statusBox = el('geoLookupStatus');
-    var btn = el('geoLookupSubmitBtn');
-    btn.disabled = true;
-    statusBox.textContent = '正在查询…';
-    statusBox.hidden = false;
-    try {
-      var data = await request('/geo-lookup', { method: 'POST', body: { ip: ip } });
-      if (seq !== state.seq.geoLookupSeq) {
-        return;
-      }
-      state.geoLookup = data && typeof data === 'object' ? data : null;
-      renderGeoLookup(state.geoLookup);
-    } catch (error) {
-      if (seq !== state.seq.geoLookupSeq) {
-        return;
-      }
-      if (error && error.status === 401) {
-        lockSession(describeError(error));
-        return;
-      }
-      statusBox.textContent = '查询失败';
-      statusBox.hidden = false;
-      handleError(error, errorBox);
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
-  function renderGeoLookup(data) {
-    var container = el('geoLookupResult');
-    var statusBox = el('geoLookupStatus');
-    clearNode(container);
-    if (!data || typeof data !== 'object') {
-      statusBox.textContent = '查询失败';
-      statusBox.hidden = false;
-      return;
-    }
-    if (!data.countryAvailable && !data.asnAvailable) {
-      statusBox.textContent = '本地 IP 数据库缺失，无法查询国家或 ASN（非出口实测）';
-      statusBox.hidden = false;
-      return;
-    }
-    if (data.found === false) {
-      statusBox.textContent = '本地数据库未收录该 IP（非出口实测）';
-      statusBox.hidden = false;
-      return;
-    }
-    statusBox.textContent = '查询完成（非出口实测，仅本地数据库归属）';
-    statusBox.hidden = false;
-    var asnText = data.asn !== undefined && data.asn !== null && data.asn !== '' ? String(data.asn) : (data.asnAvailable === false ? '数据库缺失' : '—');
-    container.appendChild(metricRow('查询 IP', data.ip || '—'));
-    container.appendChild(metricRow('国家代码', data.countryCode || (data.countryAvailable === false ? '数据库缺失' : '—')));
-    container.appendChild(metricRow('国家/地区', data.country || (data.countryAvailable === false ? '数据库缺失' : '—')));
-    container.appendChild(metricRow('ASN', asnText));
-    container.appendChild(metricRow('组织', data.organization || '—'));
-    container.appendChild(metricRow('数据库状态', '国家 ' + (data.countryAvailable ? '可用' : '缺失') + ' / ASN ' + (data.asnAvailable ? '可用' : '缺失')));
-  }
-
   async function loadSystem() {
     var errorBox = el('systemError');
     errorBox.hidden = true;
@@ -4072,8 +3977,6 @@
     el('configCheckClearBtn').addEventListener('click', clearConfigCheck);
 
     el('systemRefreshBtn').addEventListener('click', loadSystem);
-    el('geoLookupForm').addEventListener('submit', submitGeoLookup);
-    el('geoLookupClearBtn').addEventListener('click', clearGeoLookup);
     el('passkeyForm').addEventListener('submit', submitPasskeyRegister);
     el('passkeyRefreshBtn').addEventListener('click', function () { loadPasskeys(false); });
     el('createBackupBtn').addEventListener('click', createBackup);

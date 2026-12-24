@@ -103,11 +103,6 @@
             <span class="kind-name">我的与系统</span>
           </button>
         </nav>
-        <div class="sidebar-note">
-          <h2>快捷提示</h2>
-          <p>顶部可随时切换主空间与 Sub-Store 独立空间。</p>
-          <p><a class="text-link" href="/">打开旧版独立转换页</a></p>
-        </div>
       </aside>
 
       <main id="main" class="content" tabindex="-1">
@@ -272,7 +267,7 @@
             <div class="toolbar toolbar-left">
               <button id="convertSubmitBtn" class="btn primary" type="submit">开始转换</button>
               <button id="convertCopyBtn" class="btn ghost" type="button">复制结果</button>
-              <button id="convertCompatBtn" class="btn ghost" type="button">复制兼容链接</button>
+              <button id="convertCompatBtn" class="btn ghost" type="button">复制转换链接</button>
               <button id="convertClearBtn" class="btn ghost" type="button">清空</button>
             </div>
           </form>
@@ -505,7 +500,7 @@
           <div class="hero-row">
             <div>
               <h1 id="systemTitle">我的与系统</h1>
-              <p class="muted">查看运行状态、备份与恢复、Gist 同步，以及管理兼容后端地址和 Sub-Store 独立空间密钥。</p>
+              <p class="muted">查看运行状态，管理备份、同步、后端地址和空间密钥。</p>
             </div>
             <div class="toolbar">
               <button id="systemRefreshBtn" class="btn ghost" type="button">刷新系统信息</button>
@@ -581,8 +576,8 @@
               <pre id="gistResult" class="preview-text preview-compact" tabindex="0" aria-label="Gist 操作结果"></pre>
             </section>
             <section class="panel">
-              <h2 class="panel-title">兼容后端地址</h2>
-              <p class="field-hint">用于兼容发布工具或 Sub-Store 前端连接当前空间。</p>
+              <h2 class="panel-title">后端地址</h2>
+              <p class="field-hint">发布工具和 Sub-Store 可用此地址连接当前空间。地址含管理密钥，请勿分享。</p>
               <input id="backendUrlInput" class="input code" type="text" readonly>
               <div class="action-bar">
                 <button id="copyBackendUrlBtn" class="btn primary" type="button">复制后端地址</button>
@@ -638,23 +633,6 @@
               <p class="field-hint">显式清除会移除对应渠道凭据并需二次确认；启用通知前至少配置一个渠道。</p>
             </form>
           </details>
-          <section id="geoLookupPanel" class="panel">
-            <h2 class="panel-title">本地 IP 归属查询</h2>
-            <p class="field-hint">使用服务端本地 IP 数据库查询国家/地区与 ASN，不发起外网请求。结果来自本地数据库，不是出口 IP 的实测结果（非出口实测）。数据库缺失时无法返回国家或 ASN。</p>
-            <form id="geoLookupForm" class="panel panel-soft" novalidate>
-              <div class="field">
-                <label class="field-label" for="geoLookupIp">IP 地址</label>
-                <input id="geoLookupIp" class="input code" type="text" placeholder="例如 1.1.1.1 或 2001:4860:4860::8888" autocomplete="off" spellcheck="false" required>
-              </div>
-              <p id="geoLookupError" class="form-error" role="alert" hidden></p>
-              <div class="toolbar toolbar-left">
-                <button id="geoLookupSubmitBtn" class="btn primary" type="submit">查询归属</button>
-                <button id="geoLookupClearBtn" class="btn ghost" type="button">清空</button>
-              </div>
-            </form>
-            <p id="geoLookupStatus" class="list-state" role="status">尚未查询</p>
-            <div id="geoLookupResult" class="metric-list geo-result-list"></div>
-          </section>
           <details id="passkeyPanel" class="panel collapsible">
             <summary class="collapsible-summary">通行密钥</summary>
             <p class="field-hint">仅在主空间可用。注册时需重新输入管理密钥，输入后立即清空且不会保存；切换空间或退出登录后清除界面中的敏感输入。列表与撤销均只作用于当前主空间。</p>
@@ -763,7 +741,7 @@
             <div class="field">
               <label class="field-label" for="specRefreshMaxDropPercent">节点降幅保护（%）</label>
               <input id="specRefreshMaxDropPercent" class="input" type="number" min="0" max="99" step="1" value="0">
-              <p class="field-hint">可选。0 表示关闭；1–99 表示刷新后节点数较上次下降超过该百分比时放弃本次更新并保留旧版本，超过 99 视为无效。</p>
+              <p class="field-hint">填写 1–99。节点数量降幅超过设定值时，保留上次有效数据。填 0 关闭保护。</p>
             </div>
             <div class="field">
               <label class="field-label" for="specRefreshMaxStaleSeconds">回退缓存上限（秒）</label>
@@ -950,7 +928,7 @@
     <div class="modal-body">
       <p id="versionsError" class="form-error" role="alert" hidden></p>
       <div class="field-head versions-head">
-        <span class="field-hint">恢复旧版本会替换当前内容。</span>
+        <span class="field-hint">恢复所选版本会替换当前内容。</span>
         <button id="versionRefreshBtn" class="chip-btn" type="button">刷新历史</button>
       </div>
       <p id="versionListState" class="list-state" role="status">正在加载历史版本…</p>
