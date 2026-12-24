@@ -142,7 +142,7 @@ func TestAssetsWave3Workbench(t *testing.T) {
 		"/collections", "/collection/", "/download/collection/",
 		"/sub/flow/", "/api/convert", "/tokens", "/token/",
 		"/status", "/metrics", "/backup-status", "/backups", "/restore",
-		"/gist/", "Backend URL",
+		"/gist/", "兼容后端地址",
 		"include", "exclude", "rename", "deduplicate", "sort",
 		"intervalSeconds", "targets", "enabled",
 	} {

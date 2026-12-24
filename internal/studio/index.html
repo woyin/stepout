@@ -22,7 +22,7 @@
           <h1 id="authTitle">Stepout 管理工作台</h1>
         </div>
       </div>
-      <p class="auth-lead">输入管理密钥后，即可管理订阅、组合订阅、文件、规则转换、分享令牌与系统备份。密钥只保存在当前页面的内存中。</p>
+      <p class="auth-lead">输入管理密钥登录，统一管理订阅、组合、文件、规则转换、分享与备份。</p>
       <form id="authForm" class="auth-form" autocomplete="off">
         <label class="field-label" for="apiKeyInput">管理密钥</label>
         <div class="secret-row">
@@ -33,9 +33,8 @@
         <button id="authSubmit" class="btn primary btn-block" type="submit">进入工作台</button>
       </form>
       <ul class="auth-points">
-        <li>密钥仅存于内存，刷新或锁定后立即清除。</li>
-        <li>所有请求仅访问本站 <code>/api/v1</code>，通过授权头传递密钥。</li>
-        <li>不会写入地址栏、Cookie 或浏览器本地存储。</li>
+        <li>密钥仅保存在当前标签页内存中，刷新或退出即清除。</li>
+        <li>密钥不会出现在浏览器地址栏或本地存储中。</li>
       </ul>
       <footer class="auth-footer">
         <a class="text-link" href="/">前往规则转换</a>
@@ -61,8 +60,7 @@
               <option value="substore">Sub-Store 独立空间</option>
             </select>
           </label>
-          <span id="spaceStatus" class="space-status" role="status"></span>
-          <a class="btn ghost" href="/">规则转换</a>
+          <span id="spaceStatus" class="sr-only" role="status"></span>
           <button id="lockBtn" class="btn ghost" type="button">锁定退出</button>
         </div>
       </div>
@@ -95,9 +93,9 @@
           </button>
         </nav>
         <div class="sidebar-note">
-          <h2>使用提示</h2>
-          <p>订阅支持本地与远程来源、多链接、自定义请求头、节点处理、定时刷新、脚本与模板。</p>
-          <p>切换工作空间后，所有请求会自动附带对应空间标识。</p>
+          <h2>快捷提示</h2>
+          <p>顶部可随时切换主空间与 Sub-Store 独立空间。</p>
+          <p><a class="text-link" href="/">打开旧版独立转换页</a></p>
         </div>
       </aside>
 
@@ -177,7 +175,7 @@
           <div class="hero-row">
             <div>
               <h1 id="convertTitle">规则与重写转换</h1>
-              <p class="muted">直接调用 <code>POST /api/convert</code>，完成 Quantumult X、Surge、Loon、Stash 等规则与重写格式转换。</p>
+              <p class="muted">在线将 Quantumult X、Surge、Loon、Stash 规则集或重写模块转换为目标客户端格式。</p>
             </div>
           </div>
           <form id="convertForm" class="panel" novalidate>
@@ -241,7 +239,7 @@
           <div class="hero-row">
             <div>
               <h1 id="tokenTitle">分享与令牌</h1>
-              <p class="muted">签发 sub / col / file 限次或限时令牌，查看授权列表并撤销令牌。</p>
+              <p class="muted">为订阅、组合订阅或文件生成带有效期或访问次数限制的分享令牌，支持随时撤销。</p>
             </div>
             <div class="toolbar">
               <button id="tokenRefreshBtn" class="btn ghost" type="button">刷新令牌</button>
@@ -253,9 +251,9 @@
               <div class="field">
                 <label class="field-label" for="tokenType">授权类型</label>
                 <select id="tokenType" class="input">
-                  <option value="sub">sub · 单条订阅</option>
-                  <option value="col">col · 组合订阅</option>
-                  <option value="file">file · 文件</option>
+                  <option value="sub">单条订阅</option>
+                  <option value="col">组合订阅</option>
+                  <option value="file">文件</option>
                 </select>
               </div>
               <div class="field">
@@ -285,7 +283,7 @@
                 </div>
               </div>
               <div class="field" id="tokenCountField" hidden>
-                <label class="field-label" for="tokenCount">可核销次数</label>
+                <label class="field-label" for="tokenCount">最多访问次数</label>
                 <input id="tokenCount" class="input" type="number" min="1" step="1" value="10">
               </div>
               <div class="field" id="tokenDatetimeField" hidden>
@@ -326,7 +324,7 @@
           <div class="hero-row">
             <div>
               <h1 id="systemTitle">我的与系统</h1>
-              <p class="muted">系统状态、运行指标、备份恢复、Gist 同步、Backend URL 与 Sub-Store 独立命名空间密钥。</p>
+              <p class="muted">查看运行状态、备份与恢复、Gist 同步，以及管理兼容后端地址和 Sub-Store 独立空间密钥。</p>
             </div>
             <div class="toolbar">
               <button id="systemRefreshBtn" class="btn ghost" type="button">刷新系统信息</button>
@@ -383,14 +381,14 @@
                 <div class="field">
                   <label class="field-label" for="gistTarget">发布目标</label>
                   <select id="gistTarget" class="input">
-                    <option value="clash">clash</option>
-                    <option value="mihomo">mihomo</option>
-                    <option value="surge">surge</option>
-                    <option value="loon">loon</option>
-                    <option value="egern">egern</option>
-                    <option value="shadowrocket">shadowrocket</option>
-                    <option value="uri">uri</option>
-                    <option value="text">text</option>
+                    <option value="clash">Clash</option>
+                    <option value="mihomo">Mihomo</option>
+                    <option value="surge">Surge</option>
+                    <option value="loon">Loon</option>
+                    <option value="egern">Egern</option>
+                    <option value="shadowrocket">Shadowrocket</option>
+                    <option value="uri">URI 列表</option>
+                    <option value="text">原始文本</option>
                   </select>
                 </div>
               </div>
@@ -402,18 +400,18 @@
               <pre id="gistResult" class="preview-text preview-compact" tabindex="0" aria-label="Gist 操作结果"></pre>
             </section>
             <section class="panel">
-              <h2 class="panel-title">Backend URL</h2>
-              <p class="field-hint">用于兼容客户端或 Sub-Store 前端连接当前工作空间。</p>
-              <div class="copy-row">
-                <input id="backendUrlInput" class="input code" type="text" readonly>
-                <button id="copyBackendUrlBtn" class="btn primary" type="button">复制 Backend URL</button>
+              <h2 class="panel-title">兼容后端地址</h2>
+              <p class="field-hint">用于兼容发布工具或 Sub-Store 前端连接当前空间。</p>
+              <input id="backendUrlInput" class="input code" type="text" readonly>
+              <div class="action-bar">
+                <button id="copyBackendUrlBtn" class="btn primary" type="button">复制后端地址</button>
               </div>
             </section>
             <section class="panel">
-              <h2 class="panel-title">Sub-Store 独立命名空间密钥</h2>
-              <p id="spaceInfo" class="muted">正在读取工作空间信息…</p>
-              <div class="copy-row">
-                <input id="substoreKeyInput" class="input code" type="text" placeholder="Sub-Store 独立空间密钥" autocomplete="off" spellcheck="false">
+              <h2 class="panel-title">Sub-Store 独立空间密钥</h2>
+              <p id="spaceInfo" class="muted">正在读取空间配置…</p>
+              <input id="substoreKeyInput" class="input code" type="text" placeholder="输入 32–128 位密钥" autocomplete="off" spellcheck="false">
+              <div class="action-bar">
                 <button id="saveSubstoreKeyBtn" class="btn primary" type="button">保存密钥</button>
                 <button id="rotateSubstoreKeyBtn" class="btn ghost" type="button">一键轮换</button>
                 <button id="copySubstoreKeyBtn" class="btn ghost" type="button">复制</button>
@@ -469,20 +467,20 @@
           <h3 class="panel-subtitle">节点处理</h3>
           <div class="field-grid">
             <div class="field">
-              <label class="field-label" for="specInclude">保留节点（include 正则）</label>
+              <label class="field-label" for="specInclude">保留节点（正则）</label>
               <input id="specInclude" class="input code" type="text" placeholder="例如 香港|新加坡" autocomplete="off">
             </div>
             <div class="field">
-              <label class="field-label" for="specExclude">排除节点（exclude 正则）</label>
+              <label class="field-label" for="specExclude">排除节点（正则）</label>
               <input id="specExclude" class="input code" type="text" placeholder="例如 过期|官网" autocomplete="off">
             </div>
           </div>
           <div class="check-row">
-            <label class="check-label"><input id="specDeduplicate" type="checkbox"> 节点去重（deduplicate）</label>
-            <label class="check-label"><input id="specSort" type="checkbox"> 按名称排序（sort）</label>
+            <label class="check-label"><input id="specDeduplicate" type="checkbox"> 节点去重</label>
+            <label class="check-label"><input id="specSort" type="checkbox"> 按名称排序</label>
           </div>
           <div class="field-head">
-            <span class="field-label">重命名规则（rename）</span>
+            <span class="field-label">节点重命名</span>
             <button id="addRenameBtn" class="chip-btn" type="button">添加规则</button>
           </div>
           <div id="specRenameList" class="rename-list"></div>
@@ -490,14 +488,14 @@
         <div class="panel panel-soft">
           <h3 class="panel-subtitle">定时刷新</h3>
           <div class="check-row">
-            <label class="check-label"><input id="specRefreshEnabled" type="checkbox"> 启用定时刷新（enabled）</label>
+            <label class="check-label"><input id="specRefreshEnabled" type="checkbox"> 启用定时刷新</label>
           </div>
           <div class="field">
-            <label class="field-label" for="specRefreshInterval">刷新间隔（秒，intervalSeconds）</label>
+            <label class="field-label" for="specRefreshInterval">刷新间隔（秒）</label>
             <input id="specRefreshInterval" class="input" type="number" min="60" max="2592000" step="1" value="21600">
           </div>
           <div class="field">
-            <span class="field-label">刷新目标（targets）</span>
+            <span class="field-label">刷新目标</span>
             <div class="check-row" id="specRefreshTargets">
               <label class="check-label"><input type="checkbox" name="refreshTarget" value="clash"> Clash</label>
               <label class="check-label"><input type="checkbox" name="refreshTarget" value="mihomo"> Mihomo</label>
@@ -555,20 +553,20 @@
       </div>
       <div class="field-grid">
         <div class="field">
-          <label class="field-label" for="colInclude">保留节点（include 正则）</label>
+          <label class="field-label" for="colInclude">保留节点（正则）</label>
           <input id="colInclude" class="input code" type="text" placeholder="名称正则表达式" autocomplete="off">
         </div>
         <div class="field">
-          <label class="field-label" for="colExclude">排除节点（exclude 正则）</label>
+          <label class="field-label" for="colExclude">排除节点（正则）</label>
           <input id="colExclude" class="input code" type="text" placeholder="名称正则表达式" autocomplete="off">
         </div>
       </div>
       <div class="check-row">
-        <label class="check-label"><input id="colDeduplicate" type="checkbox"> 节点去重（deduplicate）</label>
-        <label class="check-label"><input id="colSort" type="checkbox"> 按名称排序（sort）</label>
+        <label class="check-label"><input id="colDeduplicate" type="checkbox"> 节点去重</label>
+        <label class="check-label"><input id="colSort" type="checkbox"> 按名称排序</label>
       </div>
       <div class="field-head">
-        <span class="field-label">重命名规则（rename）</span>
+        <span class="field-label">节点重命名</span>
         <button id="colAddRenameBtn" class="chip-btn" type="button">添加规则</button>
       </div>
       <div id="colRenameList" class="rename-list"></div>

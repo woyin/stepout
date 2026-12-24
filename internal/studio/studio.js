@@ -19,9 +19,9 @@
     subscriptions: { title: '订阅管理', subtitle: '管理本地与远程订阅、节点处理、定时刷新、脚本、模板、流量与多目标导出。' },
     collections: { title: '组合订阅', subtitle: '将多个订阅按顺序组合，统一处理节点、脚本与多目标导出。' },
     files: { title: '文件管理', subtitle: '管理本地文本与远程文件，支持预览、导出与基础分享。' },
-    convert: { title: '规则与重写转换', subtitle: '直接调用 POST /api/convert，完成 Quantumult X、Surge、Loon、Stash 等规则与重写格式转换。' },
+    convert: { title: '规则与重写转换', subtitle: '在线将 Quantumult X、Surge、Loon、Stash 规则集或重写模块转换为目标客户端格式。' },
     tokens: { title: '分享与令牌', subtitle: '签发 sub / col / file 限次或限时令牌，查看授权列表并撤销令牌。' },
-    system: { title: '我的与系统', subtitle: '系统状态、运行指标、备份恢复、Gist 同步、Backend URL 与 Sub-Store 独立命名空间密钥。' }
+    system: { title: '我的与系统', subtitle: '查看运行状态、备份与恢复、Gist 同步，以及管理兼容后端地址和 Sub-Store 独立空间密钥。' }
   };
   var VIEW_SECTIONS = {
     subscriptions: 'viewSubscriptions',
@@ -495,7 +495,7 @@
     var info = el('spaceInfo');
     if (info) {
       if (state.spaces.available) {
-        info.textContent = 'Sub-Store 独立空间已启用；可查看、修改或一键轮换独立命名空间密钥。';
+        info.textContent = 'Sub-Store 独立空间已启用，可直接修改或一键轮换密钥。';
       } else if (state.spaces.error) {
         info.textContent = 'Sub-Store 独立空间不可用：' + state.spaces.error;
       } else {
@@ -1097,7 +1097,7 @@
     } else if (mode === 'count') {
       var count = Number(el('tokenCount').value);
       if (!Number.isInteger(count) || count <= 0) {
-        err.textContent = '可核销次数必须为正整数';
+        err.textContent = '最多访问次数必须为正整数';
         err.hidden = false;
         return;
       }
