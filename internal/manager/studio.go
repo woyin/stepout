@@ -24,7 +24,10 @@ func (h *Handler) initStepout(gate chan struct{}, dir string) error {
 	if h.grants, err = grants.Open(filepath.Join(dir, "permissions")); err != nil {
 		return err
 	}
-	h.extras, err = subextras.Open(filepath.Join(dir, "extras"))
+	if h.extras, err = subextras.Open(filepath.Join(dir, "extras")); err != nil {
+		return err
+	}
+	h.personalLinks, err = OpenPersonalLinks(dir)
 	return err
 }
 
@@ -153,6 +156,10 @@ func (h *Handler) studioPrecheckRoute(w http.ResponseWriter, r *http.Request) bo
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/gist/") {
 		h.gistRequest(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/personal-links" {
+		h.personalLinksStudio(w, r)
 		return true
 	}
 	if r.URL.Path == "/api/v1/config-check" {

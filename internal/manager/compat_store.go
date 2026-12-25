@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -12,69 +13,31 @@ import (
 // Reused names keep native IDs and share permissions. Other resource kinds are
 // copied unchanged; readers see the entire old or entire new generation.
 func (s *Store) subStoreReplace(kind string, docs []subStoreDocument) error {
+	_, err := s.subStoreReplaceTracked(kind, docs)
+	return err
+}
+
+// subStoreReplaceTracked 原子批量替换资源并返回被移除的同类型资源 ID。
+func (s *Store) subStoreReplaceTracked(kind string, docs []subStoreDocument) ([]string, error) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(docs) > MaxResources {
-		return ErrLimit
+		return nil, ErrLimit
 	}
-	records := make([]Record, 0, len(s.index)+len(docs))
-	names := map[string]bool{}
-	ids := map[string]bool{}
-	for i, doc := range docs {
-		if doc == nil {
-			return ErrInvalid
-		}
-		name, err := subStoreString(doc, "name")
-		if err != nil {
-			return err
-		}
-		if names[name] {
-			return errSubStoreDuplicate
-		}
-		names[name] = true
-		old, err := s.subStoreLookupLocked(kind, name)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return err
-		}
-		r, err := recordFromDocument(kind, doc, old)
-		if err != nil {
-			return err
-		}
-		if r.ID == "" {
-			token, err := randomToken()
-			if err != nil {
-				return err
-			}
-			r.ID = token[:32]
-		}
-		if ids[r.ID] {
-			return errSubStoreDuplicate
-		}
-		ids[r.ID] = true
-		r.SubStorePosition = int64(i + 1)
-		records = append(records, r)
-	}
-	for id, m := range s.index {
-		if m.Summary.Kind != kind {
-			r, err := s.get(id)
-			if err != nil {
-				return err
-			}
-			records = append(records, r)
-		}
-	}
-	if len(records) > MaxResources {
-		return ErrLimit
-	}
-	token, err := randomToken()
+	oldIDs := s.kindIDSetLocked(kind)
+	records, err := s.stageReplaceRecordsLocked(kind, docs)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	stage := filepath.Join(s.root, "records-"+token)
-	if err = os.Mkdir(stage, 0700); err != nil {
-		return err
+	index, err := s.stageReplaceFilesLocked(records)
+	if err != nil {
+		return nil, err
+	}
+	stage, err := s.newReplaceStage()
+	if err != nil {
+		return nil, err
 	}
 	committed := false
 	defer func() {
@@ -82,8 +45,139 @@ func (s *Store) subStoreReplace(kind string, docs []subStoreDocument) error {
 			_ = os.RemoveAll(stage)
 		}
 	}()
-	var used int64
+	if err = s.writeReplaceStage(stage, records, index); err != nil {
+		return nil, err
+	}
+	if err = s.publishReplaceLocked(stage, index, records, &committed); err != nil {
+		return nil, err
+	}
+	newIDs := recordKindIDSet(records, kind)
+	return subtractIDSet(oldIDs, newIDs), nil
+}
+
+// kindIDSetLocked 返回当前索引中指定类型资源的 ID 集合。
+func (s *Store) kindIDSetLocked(kind string) map[string]bool {
+	out := map[string]bool{}
+	for id, m := range s.index {
+		if m.Summary.Kind == kind {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// recordKindIDSet 返回待写入记录中指定类型资源的 ID 集合。
+func recordKindIDSet(records []Record, kind string) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range records {
+		if r.Kind == kind {
+			out[r.ID] = true
+		}
+	}
+	return out
+}
+
+// subtractIDSet 返回存在于旧集合但不在新集合中的有序 ID 列表。
+func subtractIDSet(oldSet, newSet map[string]bool) []string {
+	var removed []string
+	for id := range oldSet {
+		if !newSet[id] {
+			removed = append(removed, id)
+		}
+	}
+	sort.Strings(removed)
+	return removed
+}
+
+// stageReplaceRecordsLocked 在持锁状态下构造待替换记录并保留聚合其他资源类型。
+func (s *Store) stageReplaceRecordsLocked(kind string, docs []subStoreDocument) ([]Record, error) {
+	records := make([]Record, 0, len(s.index)+len(docs))
+	names := map[string]bool{}
+	ids := map[string]bool{}
+	for i, doc := range docs {
+		r, err := s.stageReplaceDocumentLocked(kind, doc, i, names, ids)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, r)
+	}
+	for id, m := range s.index {
+		if m.Summary.Kind == kind {
+			continue
+		}
+		r, err := s.get(id)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, r)
+	}
+	if len(records) > MaxResources {
+		return nil, ErrLimit
+	}
+	return records, nil
+}
+
+// stageReplaceDocumentLocked 校验单条替换文档并生成保留旧 ID 的新记录。
+func (s *Store) stageReplaceDocumentLocked(kind string, doc subStoreDocument, index int, names, ids map[string]bool) (Record, error) {
+	if doc == nil {
+		return Record{}, ErrInvalid
+	}
+	name, err := subStoreString(doc, "name")
+	if err != nil {
+		return Record{}, err
+	}
+	if names[name] {
+		return Record{}, errSubStoreDuplicate
+	}
+	names[name] = true
+	old, err := s.subStoreLookupLocked(kind, name)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Record{}, err
+	}
+	r, err := recordFromDocument(kind, doc, old)
+	if err != nil {
+		return Record{}, err
+	}
+	if r.ID == "" {
+		token, err := randomToken()
+		if err != nil {
+			return Record{}, err
+		}
+		r.ID = token[:32]
+	}
+	if ids[r.ID] {
+		return Record{}, errSubStoreDuplicate
+	}
+	ids[r.ID] = true
+	r.SubStorePosition = int64(index + 1)
+	return r, nil
+}
+
+// stageReplaceFilesLocked 计算批量替换索引，不产生磁盘副作用。
+func (s *Store) stageReplaceFilesLocked(records []Record) (map[string]resourceMeta, error) {
 	index := map[string]resourceMeta{}
+	for _, r := range records {
+		index[r.ID] = metadataFor(r)
+	}
+	return index, nil
+}
+
+// newReplaceStage 创建批量替换的暂存目录。
+func (s *Store) newReplaceStage() (string, error) {
+	token, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	stage := filepath.Join(s.root, "records-"+token)
+	if err = os.Mkdir(stage, 0700); err != nil {
+		return "", err
+	}
+	return stage, nil
+}
+
+// writeReplaceStage 将完整记录写入暂存目录并校验单文档与总量上限。
+func (s *Store) writeReplaceStage(stage string, records []Record, index map[string]resourceMeta) error {
+	var used int64
 	for _, r := range records {
 		b, err := json.Marshal(r)
 		if err != nil {
@@ -96,10 +190,6 @@ func (s *Store) subStoreReplace(kind string, docs []subStoreDocument) error {
 		if err = os.WriteFile(filepath.Join(stage, r.ID+".json"), b, 0600); err != nil {
 			return err
 		}
-		index[r.ID] = metadataFor(r)
-	}
-	if err = s.publishReplaceLocked(stage, index, records, &committed); err != nil {
-		return err
 	}
 	return nil
 }

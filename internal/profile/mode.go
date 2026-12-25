@@ -27,10 +27,13 @@ func WriteMode(w io.Writer, nodes []subscription.Node, target, format, template 
 		return errors.New("target auto must be resolved from request User-Agent before rendering")
 	}
 	normFormat := strings.ToLower(strings.TrimSpace(format))
+	normTarget := resolveModeTarget(target)
 	if normFormat == "" {
+		if isExtraNodeTarget(normTarget) {
+			return writeNodesMode(w, nodes, normTarget, template)
+		}
 		return Write(w, nodes, target, template)
 	}
-	normTarget := resolveModeTarget(target)
 	switch normFormat {
 	case FormatNodes:
 		return writeNodesMode(w, nodes, normTarget, template)
@@ -58,6 +61,9 @@ func writeNodesMode(w io.Writer, nodes []subscription.Node, target, template str
 	if err := checkDuplicateNames(nodes); err != nil {
 		return err
 	}
+	if isExtraNodeTarget(target) {
+		return writeExtraNodeTarget(w, nodes, target)
+	}
 	switch target {
 	case "clash", "mihomo", "stash":
 		return writeClash(w, nodes, "")
@@ -67,6 +73,31 @@ func writeNodesMode(w io.Writer, nodes []subscription.Node, target, template str
 		return writeBase64(w, nodes)
 	case "loon", "egern", "uri", "shadowrocket":
 		return writeOther(w, nodes, target)
+	default:
+		return fmt.Errorf("unknown target %q", target)
+	}
+}
+
+// extraNodeTargets 列出第35批新增的纯节点目标；这些目标只输出节点内容，不支持模板与完整配置。
+var extraNodeTargets = map[string]bool{
+	"surfboard": true, "quantumultx": true, "singbox": true,
+	"json": true, "surgemac": true, "v2ray": true,
+}
+
+// isExtraNodeTarget 判断归一化目标是否属于新增纯节点目标。
+func isExtraNodeTarget(target string) bool {
+	return extraNodeTargets[target]
+}
+
+// writeExtraNodeTarget 将新增纯节点目标委托给 subscription 专用渲染器，不输出完整配置段落。
+func writeExtraNodeTarget(w io.Writer, nodes []subscription.Node, target string) error {
+	switch target {
+	case "json":
+		return subscription.WriteJSONNodes(w, nodes)
+	case "singbox":
+		return subscription.WriteSingBoxNodes(w, nodes)
+	case "surfboard", "quantumultx", "surgemac", "v2ray":
+		return subscription.WriteExtraNodes(w, nodes, target)
 	default:
 		return fmt.Errorf("unknown target %q", target)
 	}

@@ -105,10 +105,12 @@ func (h *Handler) adminExtra(w http.ResponseWriter, r *http.Request, parts []str
 		_ = controller.SetReadDeadline(time.Now().Add(h.cfg.Timeout))
 		defer controller.SetReadDeadline(time.Time{})
 		r.Body = http.MaxBytesReader(w, r.Body, backupLimit)
-		count, err := h.store.Restore(r.Body)
+		stale := h.personalStaleSubscriptionIDs()
+		count, removed, err := h.store.restoreTracked(r.Body)
 		if err != nil {
 			h.storeError(w, err)
 		} else {
+			h.restorePersonalInvalidation(stale, removed)
 			rows, _ := h.allRows()
 			_ = h.runtime.prune(rows)
 			h.json(w, 200, map[string]int{"restored": count})

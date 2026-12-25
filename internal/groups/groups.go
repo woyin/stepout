@@ -3,12 +3,15 @@ package groups
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -23,13 +26,18 @@ const (
 	maxNameBytes     = 256
 	maxSubscriptions = 256
 	maxScriptBytes   = 1 << 20
+	// identityKey 是持久化文件中的内部稳定身份字段，不暴露到 API 响应。
+	identityKey = "_stepoutIdentity"
+	// identityHexBytes 是组合稳定身份随机字节数，编码为 32 位小写十六进制。
+	identityHexBytes = 16
 )
 
 var groupKnownKeys = map[string]struct{}{
-	"name":          {},
-	"subscriptions": {},
-	"processing":    {},
-	"script":        {},
+	"name":             {},
+	"subscriptions":    {},
+	"processing":       {},
+	"script":           {},
+	"_stepoutIdentity": {},
 }
 
 var processingKnownKeys = map[string]struct{}{
@@ -50,6 +58,7 @@ type Group struct {
 	Processing subscription.Options `json:"processing"`
 	// Script 是可选的组合订阅脚本源码。
 	Script          string `json:"script"`
+	identity        string
 	extra           map[string]json.RawMessage
 	processingExtra map[string]json.RawMessage
 }
@@ -149,6 +158,8 @@ func decodeGroupObject(raw map[string]json.RawMessage) (Group, error) {
 // setGroupField 将单个 JSON 字段写入组合订阅对应属性。
 func setGroupField(g *Group, key string, value json.RawMessage) error {
 	switch key {
+	case identityKey:
+		return nil
 	case "name":
 		return json.Unmarshal(value, &g.Name)
 	case "subscriptions":
@@ -228,7 +239,66 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := validateGroupIdentities(groups); err != nil {
+		return nil, err
+	}
 	return &Store{dir: dir, path: path, groups: groups}, nil
+}
+
+// validateGroupIdentities 校验已持久化稳定身份的格式与唯一性，缺失身份留待按需补齐。
+func validateGroupIdentities(groups []Group) error {
+	seen := map[string]bool{}
+	for i := range groups {
+		id := groups[i].identity
+		if id == "" {
+			continue
+		}
+		if !validGroupIdentity(id) {
+			return errors.New("组合订阅稳定身份格式异常")
+		}
+		if seen[id] {
+			return errors.New("组合订阅稳定身份重复")
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+// validGroupIdentity 校验组合稳定身份是否为 32 位小写十六进制。
+func validGroupIdentity(id string) bool {
+	if len(id) != identityHexBytes*2 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// newGroupIdentity 生成新的随机组合稳定身份。
+func newGroupIdentity() (string, error) {
+	var buf [identityHexBytes]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("生成组合稳定身份失败: %w", err)
+	}
+	return hex.EncodeToString(buf[:]), nil
+}
+
+// uniqueGroupIdentity 生成一个未出现在已用集合中的稳定身份。
+func uniqueGroupIdentity(seen map[string]bool) (string, error) {
+	for i := 0; i < 8; i++ {
+		id, err := newGroupIdentity()
+		if err != nil {
+			return "", err
+		}
+		if !seen[id] {
+			return id, nil
+		}
+	}
+	return "", errors.New("无法生成唯一组合稳定身份")
 }
 
 // ensureDir 确保组合订阅存储目录存在并设置受限权限。
@@ -311,13 +381,37 @@ func decodeRawList(data []byte) ([]json.RawMessage, error) {
 func buildEntriesFromRaw(raws []json.RawMessage) ([]Group, error) {
 	groups := make([]Group, 0, len(raws))
 	for _, raw := range raws {
-		var g Group
-		if err := json.Unmarshal(raw, &g); err != nil {
-			return nil, fmt.Errorf("无效的组合订阅条目: %w", err)
+		g, err := decodeStoredGroup(raw)
+		if err != nil {
+			return nil, err
 		}
 		groups = append(groups, g)
 	}
 	return buildEntries(groups)
+}
+
+// decodeStoredGroup 解码持久化条目并单独提取内部稳定身份字段。
+func decodeStoredGroup(raw json.RawMessage) (Group, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return Group{}, fmt.Errorf("无效的组合订阅条目: %w", err)
+	}
+	if obj == nil {
+		return Group{}, errors.New("无效的组合订阅条目: 组合订阅必须是 JSON 对象")
+	}
+	identity := ""
+	if value, ok := obj[identityKey]; ok {
+		if err := json.Unmarshal(value, &identity); err != nil || !validGroupIdentity(identity) {
+			return Group{}, errors.New("无效的组合订阅条目: 稳定身份异常")
+		}
+		delete(obj, identityKey)
+	}
+	g, err := decodeGroupObject(obj)
+	if err != nil {
+		return Group{}, err
+	}
+	g.identity = identity
+	return g, nil
 }
 
 // buildEntries 复制并校验组合订阅切片及名称唯一性。
@@ -465,6 +559,86 @@ func (s *Store) Get(name string) (Group, bool) {
 	return cloneGroup(s.groups[index]), true
 }
 
+// Identity 返回按名称查找的组合稳定身份。
+func (s *Store) Identity(name string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	index := s.indexLocked(name)
+	if index < 0 || !validGroupIdentity(s.groups[index].identity) {
+		return "", false
+	}
+	return s.groups[index].identity, true
+}
+
+// EnsureIdentity 返回组合稳定身份，旧数据缺失时生成并原子持久化。
+func (s *Store) EnsureIdentity(name string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := s.indexLocked(name)
+	if index < 0 {
+		return "", false, nil
+	}
+	if id := s.groups[index].identity; validGroupIdentity(id) {
+		return id, true, nil
+	}
+	id, err := uniqueGroupIdentity(s.identitySetLocked())
+	if err != nil {
+		return "", false, err
+	}
+	next := append([]Group(nil), s.groups...)
+	updated := cloneGroup(s.groups[index])
+	updated.identity = id
+	next[index] = updated
+	if err := s.persist(next); err != nil {
+		return "", false, err
+	}
+	s.groups = next
+	return id, true, nil
+}
+
+// GetByIdentity 按稳定身份返回组合深拷贝及是否存在。
+func (s *Store) GetByIdentity(identity string) (Group, bool) {
+	if !validGroupIdentity(identity) {
+		return Group{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.groups {
+		if s.groups[i].identity == identity {
+			return cloneGroup(s.groups[i]), true
+		}
+	}
+	return Group{}, false
+}
+
+// identitySetLocked 汇总当前全部有效组合稳定身份集合。
+func (s *Store) identitySetLocked() map[string]bool {
+	out := make(map[string]bool, len(s.groups))
+	for i := range s.groups {
+		if validGroupIdentity(s.groups[i].identity) {
+			out[s.groups[i].identity] = true
+		}
+	}
+	return out
+}
+
+// diffIdentities 比较新旧身份集合，返回移除与新增列表。
+func diffIdentities(oldSet, newSet map[string]bool) (removed, added []string) {
+	for id := range oldSet {
+		if !newSet[id] {
+			removed = append(removed, id)
+		}
+	}
+	for id := range newSet {
+		if !oldSet[id] {
+			added = append(added, id)
+		}
+	}
+	sort.Strings(removed)
+	sort.Strings(added)
+	return removed, added
+}
+
 // Create 创建新组合订阅，拒绝重复名称且不会覆盖已有数据。
 func (s *Store) Create(g Group) error {
 	s.mu.Lock()
@@ -478,9 +652,15 @@ func (s *Store) Create(g Group) error {
 	if s.indexLocked(g.Name) >= 0 {
 		return fmt.Errorf("组合订阅名称已存在: %s", g.Name)
 	}
+	id, err := uniqueGroupIdentity(s.identitySetLocked())
+	if err != nil {
+		return err
+	}
+	created := cloneGroup(g)
+	created.identity = id
 	next := make([]Group, len(s.groups), len(s.groups)+1)
 	copy(next, s.groups)
-	next = append(next, cloneGroup(g))
+	next = append(next, created)
 	if err := s.persist(next); err != nil {
 		return err
 	}
@@ -490,17 +670,43 @@ func (s *Store) Create(g Group) error {
 
 // Replace 原子替换全部组合订阅，校验失败时保持原数据不变。
 func (s *Store) Replace(all []Group) error {
+	_, _, err := s.ReplaceTracked(all)
+	return err
+}
+
+// ReplaceTracked 原子替换全部组合并返回被移除和新增的稳定身份。
+func (s *Store) ReplaceTracked(all []Group) (removed, added []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next, err := buildEntries(all)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
+	oldSet := s.identitySetLocked()
+	byName := make(map[string]string, len(s.groups))
+	for i := range s.groups {
+		byName[s.groups[i].Name] = s.groups[i].identity
+	}
+	newSet := make(map[string]bool, len(next))
+	for i := range next {
+		next[i].identity = ""
+		if id, ok := byName[next[i].Name]; ok && validGroupIdentity(id) && !newSet[id] {
+			next[i].identity = id
+		} else {
+			id, genErr := uniqueGroupIdentity(newSet)
+			if genErr != nil {
+				return nil, nil, genErr
+			}
+			next[i].identity = id
+		}
+		newSet[next[i].identity] = true
+	}
+	removed, added = diffIdentities(oldSet, newSet)
 	if err := s.persist(next); err != nil {
-		return err
+		return nil, nil, err
 	}
 	s.groups = next
-	return nil
+	return removed, added, nil
 }
 
 // Patch 以 JSON 合并补丁更新指定组合订阅，未知字段与未提及字段保持不变。
@@ -515,6 +721,7 @@ func (s *Store) Patch(name string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	updated.identity = s.groups[index].identity
 	if err := s.validateUniqueLocked(index, updated.Name); err != nil {
 		return err
 	}
@@ -529,12 +736,19 @@ func (s *Store) Patch(name string, data []byte) error {
 
 // Delete 按名称删除组合订阅，不存在时返回错误。
 func (s *Store) Delete(name string) error {
+	_, err := s.DeleteWithIdentity(name)
+	return err
+}
+
+// DeleteWithIdentity 删除组合订阅并返回被移除的稳定身份。
+func (s *Store) DeleteWithIdentity(name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	index := s.indexLocked(name)
 	if index < 0 {
-		return fmt.Errorf("组合订阅不存在: %s", name)
+		return "", fmt.Errorf("组合订阅不存在: %s", name)
 	}
+	identity := s.groups[index].identity
 	next := make([]Group, 0, len(s.groups)-1)
 	for i, group := range s.groups {
 		if i == index {
@@ -543,10 +757,10 @@ func (s *Store) Delete(name string) error {
 		next = append(next, group)
 	}
 	if err := s.persist(next); err != nil {
-		return err
+		return "", err
 	}
 	s.groups = next
-	return nil
+	return identity, nil
 }
 
 // indexLocked 在持锁状态下按名称查找组合订阅下标。
@@ -575,6 +789,7 @@ func applyPatch(current Group, data []byte) (Group, error) {
 	if err != nil {
 		return Group{}, err
 	}
+	delete(patch, identityKey)
 	doc, err := groupToObject(current)
 	if err != nil {
 		return Group{}, err
@@ -655,14 +870,57 @@ func (s *Store) persist(groups []Group) error {
 	if groups == nil {
 		groups = []Group{}
 	}
-	data, err := json.Marshal(groups)
+	data, err := marshalStoredGroups(groups)
 	if err != nil {
-		return fmt.Errorf("编码组合订阅存储失败: %w", err)
+		return err
 	}
 	if len(data) > maxDocumentBytes {
 		return errors.New("组合订阅存储数据超过大小限制")
 	}
 	return writeAtomic(s.dir, s.path, data)
+}
+
+// marshalStoredGroups 编码持久化数组并为每条组合注入内部稳定身份字段。
+func marshalStoredGroups(groups []Group) ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('[')
+	for i, g := range groups {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		if err := appendStoredGroup(&buf, g); err != nil {
+			return nil, err
+		}
+	}
+	buf.WriteByte(']')
+	return buf.Bytes(), nil
+}
+
+// appendStoredGroup 将单个组合编码为带内部稳定身份字段的 JSON 对象。
+func appendStoredGroup(buf *bytes.Buffer, g Group) error {
+	raw, err := json.Marshal(g)
+	if err != nil {
+		return fmt.Errorf("编码组合订阅存储失败: %w", err)
+	}
+	if g.identity == "" {
+		buf.Write(raw)
+		return nil
+	}
+	obj := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("编码组合订阅存储失败: %w", err)
+	}
+	idRaw, err := json.Marshal(g.identity)
+	if err != nil {
+		return fmt.Errorf("编码组合订阅存储失败: %w", err)
+	}
+	obj[identityKey] = idRaw
+	encoded, err := json.Marshal(obj)
+	if err != nil {
+		return fmt.Errorf("编码组合订阅存储失败: %w", err)
+	}
+	buf.Write(encoded)
+	return nil
 }
 
 // writeAtomic 通过临时文件与原子重命名安全覆盖目标文件。

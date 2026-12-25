@@ -1,6 +1,6 @@
 # Stepout
 
-Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整合服务：纯 Go 实现，不依赖 Node.js、外部转换服务或额外数据库进程，目标部署规格为 Fly.io 单台 shared-cpu-1x / 256MB（区域 SJC 圣何塞，1× CPU、256 MB 内存），所有订阅/文件/授权/版本/审计保存在唯一业务存储根；Script-Hub 域名只保留公开转换，不提供后台管理或分享。
+Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整合服务：纯 Go 实现，不依赖 Node.js、外部转换服务或额外数据库进程，目标部署规格为 Fly.io 单台 shared-cpu-1x / 256MB（区域 SJC 圣何塞，1× CPU、256 MB 内存），所有订阅/文件/授权/版本/审计与个人链接凭据保存在唯一业务存储根；Script-Hub 域名只保留公开转换，不提供后台管理或分享。
 
 现有仓库基于 Script-Hub 的 Go 模块（`github.com/script-hub-org/script-hub`），配置、路由、转换与订阅处理均在 `internal/` 下，入口为根目录 `main.go`。
 
@@ -14,7 +14,7 @@ Stepout 是把 Sub-Store 与 Script-Hub 的能力合并到单个 Go 进程的整
 |---|---|---|
 | `scripthub.woyin.me` | `/`、`/file/_start_/{source}/_end_/?type=…&target=…`、`/api/convert`、`/formats`、`/version` | 仅公开转换；旧 GET、POST 原样进入 Go 转换处理器；`/manage`、`/share`、`/studio`、`/api/v1` 与密钥前缀返回 404 |
 | `substore.woyin.me` | `/<旧 Backend 密钥>/api/*`、`/<旧 Backend 密钥>/download/*` | 旧 Backend 密钥经内部安全别名访问唯一业务存储（保留 RawPath、查询、请求体），沿用 Sub-Store 的 JSON 包装、编码与 User-Agent 目标推断 |
-| `substore.woyin.me` | `/share/sub/…`、`/share/col/…`、`/share/file/…`、`/share/s/…` | 公开分享与短链，与管理域共用同一授权存储和核销计数 |
+| `substore.woyin.me` | `/share/sub/…`、`/share/col/…`、`/share/file/…`、`/share/s/…`、`/share/p/…` | 公开分享、短链与个人长期只读链接（与管理域同源；旧分享/短链共用授权存储和核销计数，个人链接不核销授权） |
 | `stepout.woyin.me` | `/`、`/studio`、`/studio/` | 管理域根 `/` 与 `/studio` 均 307 到 `/studio/`；`/studio/` 为 `go:embed` 工作台 SPA（登录、订阅、组合、文件、规则转换与配置检查、分享与令牌、我的与系统） |
 | `stepout.woyin.me` | `/manage/<key>/`、`/manage/<key>/api/*`、`/api/v1/*` | 合法 `/manage/<key>/` 书签仅 307 到 `/studio/`（不携带密钥/查询串），旧内嵌管理页已移除；管理 API 默认拒绝其他域名与其他 Host 访问 |
 
@@ -156,6 +156,7 @@ go test -race ./internal/server -run 'TestConversionLink|TestShortShare|TestStud
 - `POST /api/v1/token` 签发 `sub` / `file` / `col` 令牌，可带 `deviceName`（最多 128 字节）与 `token` 自定义值（最多 512 字节）；支持限次、限时、到期时间与不限（`duration` / `count` / `datetime` / `none`，`none` 不得混用任何次数或过期参数），未知期限模式拒绝签发。可选扁平 `target` / `format`（仅 `sub`/`col` 且需通过静态组合与资源存在校验），响应新增同源相对路径 `data.path`；详见下文第31–33批小节。
 - 明文令牌仅在签发响应返回一次；列表不返回明文，包含独立随机 `id`、`kind/name/deviceName/used/count/expires/lastUsedAt`。`DELETE /api/v1/tokens/<id>` 按 ID 撤销；`DELETE /api/v1/token/<token>` 保留旧明文撤销入口。单一存储统一授权，管理域与旧域分享共用同一计数；授权记录最多 100000 条。
 - 命名分享 `/share/sub|col|file/<name>` 每次访问都核销次数（包括缓存命中）并更新 `lastUsedAt`，撤销立即生效。
+- 个人长期只读链接使用独立 `POST/DELETE /api/v1/personal-links` 与 `GET /share/p/<opaque>/<token>`，不占授权次数也不出现在令牌列表；与旧分享/令牌的有效期、权限和撤销区别见下文第35–37批小节。
 
 ### 自动化令牌（单资源权限与隐私）
 
@@ -167,14 +168,14 @@ go test -race ./internal/server -run 'TestConversionLink|TestShortShare|TestStud
 ### 最近访问
 
 - `GET /api/v1/access-log` 返回单一存储的命名下载鉴权记录裸数组，按新到旧排序，仅驻留内存、最多 100 条、服务重启清空。
-- 只记录 `/share/sub|col|file/<name>` 的允许/拒绝尝试：允许项含 `time/kind/name/allowed:true`（名称最多 256 字节），拒绝项只保留时间与 `allowed:false`，不保存用户输入；不是全站持久审计日志。
+- 只记录 `/share/sub|col|file/<name>` 与 `/share/p/<opaque>/<token>` 的允许/拒绝尝试：允许项含 `time/kind/name/allowed:true`（名称最多 256 字节），拒绝项只保留时间与 `allowed:false`，不保存用户输入；不是全站持久审计日志。
 
 ### 存储容量与备份范围
 
 - 资源上限：单一业务存储最多 256 个资源、单文档 8 MiB、资源文档总量受 `MANAGER_MAX_BYTES`（默认 32 MiB）限制；远程源 1–16 个 URL（文件恰好 1 个），请求头最多 32 个；脚本 128 KiB、模板 1 MiB。超限明确报错，不截断发布。
 - `/api/storage` 返回唯一业务存储的完整数据快照（含订阅/文件/组合/扩展数据），不是用量或限额查询；其中可能包含敏感 URL、请求头与正文。
-- 整站快照 `tar.gz` 仅包含 `manifest.json`（格式 1）与订阅/文件资源 JSON（含 Spec 中的 URL、请求头、脚本/模板、正文与分享摘要）；不包含组合、分享令牌、自动化令牌、扩展数据、登录会话、版本历史或运行状态。备份最多保留 5 份、合计与单包上限 64 MiB；每日仅在数据变化时自动创建检查快照，手动快照与恢复前安全快照始终创建。
-- 恢复先校验 gzip/tar、manifest、资源 ID/字段/Spec、重复项与上限，再创建恢复前安全快照并原子切换；恢复保留资源 ID 与分享摘要，但更新 `updatedAt` 并使旧 `ETag` 变化。备份包含凭据，须按敏感数据保管。
+- 整站快照 `tar.gz` 仅包含 `manifest.json`（格式 1）与订阅/文件资源 JSON（含 Spec 中的 URL、请求头、脚本/模板、正文与分享摘要）；不包含组合、个人长期链接凭据（`personal-links/`）、分享令牌、自动化令牌、扩展数据、登录会话、版本历史或运行状态。备份最多保留 5 份、合计与单包上限 64 MiB；每日仅在数据变化时自动创建检查快照，手动快照与恢复前安全快照始终创建。
+- 恢复先校验 gzip/tar、manifest、资源 ID/字段/Spec、重复项与上限，再创建恢复前安全快照并原子切换；恢复保留资源 ID 与分享摘要，但更新 `updatedAt` 并使旧 `ETag` 变化；恢复移除订阅或发现恢复前已陈旧订阅绑定时会失效这些订阅的个人长期链接（保留同一 ID 的订阅链接继续有效），组合及其稳定身份不受恢复影响。备份包含凭据，须按敏感数据保管。
 
 ### 前端入口
 
@@ -367,10 +368,10 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 ### 导出入口与 `target` / `format`
 
 - 管理域私有导出：`GET /api/v1/subscriptions/<id>/export`、`GET /api/v1/download/collection/<encodeURIComponent(name)>`（旧 `/manage/<key>/api/subscriptions/<id>/export` 同样标记为私有管理导出）。旧兼容下载 `/download/<name>[/<target>]`、`/download/collection/<name>[/<target>]` 与分享 `/share/sub|col|file/<name>`、`/share/s/<alias>/<token>` 也接受同一组 `target`/`format` 查询参数，但拒绝 `check`。
-- `target`：`auto`、`clash`、`mihomo`、`stash`、`surge`、`loon`、`shadowrocket`、`egern`、`uri`、`base64`。省略时保持旧语义：原生管理域订阅导出默认 `clash`（不按 UA 推断）；集合下载、兼容下载与分享默认按 User-Agent 推断。`auto` 按 UA 优先级 `surge` → `mihomo` → `shadowrocket` → `egern` → `loon` → `stash` → `clash` 解析（未知/空回退 `clash`，`Clash.Meta` 按 `clash` 识别）；`auto` 仅允许且必须显式 `format=nodes`。
-- 原生管理域 `target`/`format` 严格匹配小写，未知值在非检查请求返回 400（`target_unsupported` / `format_unsupported`）；兼容/分享入口对目标与格式做去空白与小写归一化，并保留旧目标别名 `clashmeta`→`clash`、`v2ray`→`shadowrocket`，静态不兼容返回 422（兼容入口沿用旧错误信封 `UNSUPPORTED_FEATURE`）。管理域静态不兼容（`auto`+非 `nodes`、`profile` 不支持目标、组合非 `surge` profile）返回 422。
-- `format`：空（省略）完全保留旧导出语义与旧缓存键；`nodes` 仅输出纯节点订阅内容；`profile` 输出完整配置。管理域非检查请求未知 `format` 返回 400。文件资源不支持 `target`/`format` 切换（`format` 非空或 `check=1` 返回 400），导出始终返回原始文本。
-- 缓存、并发 flight 与 stale 回退均按解析后的目标 + 格式隔离，不同 `target`/`format` 不会串用缓存。响应头：`clash/mihomo/stash/egern` 为 `application/yaml; charset=utf-8`，其他为 `text/plain; charset=utf-8`。
+- `target`：`auto`、`stash`、`mihomo`、`clash`、`egern`、`surfboard`、`surge`、`surgemac`、`loon`、`shadowrocket`、`quantumultx`、`singbox`、`v2ray`、`uri`、`base64`、`json`。省略时保持旧语义：原生管理域订阅导出默认 `clash`（不按 UA 推断）；集合下载、兼容下载与分享默认按 User-Agent 推断。`auto` 先按旧 UA 优先级 `surge` → `mihomo` → `shadowrocket` → `egern` → `loon` → `stash` → `clash` 解析，未命中再匹配新增关键词 `surfboard`、`quantumult`→`quantumultx`、`sing-box`/`singbox`、`v2ray`（`surgemac` 不单独推断，Surge UA 仍按旧规则→`surge`）；未知/空回退 `clash`；`auto` 仅允许且必须显式 `format=nodes`。
+- 原生管理域 `target`/`format` 严格匹配小写，未知值在非检查请求返回 400（`target_unsupported` / `format_unsupported`）；兼容/分享入口对目标与格式做去空白与小写归一化，并保留旧目标别名 `clashmeta`→`clash`，静态不兼容返回 422（兼容入口沿用旧错误信封 `UNSUPPORTED_FEATURE`）。`v2ray` 已是规范目标且输出与 `shadowrocket` 字节一致（旧 `?target=v2ray` 链接内容不变）。管理域静态不兼容（`auto`+非 `nodes`、`profile` 不支持目标、组合非 `surge` profile）返回 422。
+- `format`：空（省略）完全保留旧导出语义与旧缓存键，第35批 6 个纯节点目标把空 `format` 归一为 `nodes`（与 `format=nodes` 共用缓存键）；`nodes` 仅输出纯节点订阅内容；`profile` 输出完整配置。管理域非检查请求未知 `format` 返回 400。文件资源不支持 `target`/`format` 切换（`format` 非空或 `check=1` 返回 400），导出始终返回原始文本。
+- 缓存、并发 flight 与 stale 回退均按解析后的目标 + 格式隔离，不同 `target`/`format` 不会串用缓存。响应头：`clash/mihomo/stash/egern` 为 `application/yaml; charset=utf-8`；`json`/`singbox` 为 `application/json; charset=utf-8`；其余为 `text/plain; charset=utf-8`。
 
 支持矩阵：
 
@@ -383,6 +384,12 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 | uri | 支持：URI 明文逐行（通用 URI） | 拒绝 422 `profile_unsupported` |
 | base64 | 支持：URI 明文列表的标准 Base64（带填充） | 拒绝 422 `profile_unsupported` |
 | shadowrocket | 支持：Base64 URI 列表（旧行为） | 拒绝 422 `profile_unsupported` |
+| surfboard | 支持：Surfboard 节点行（`名称=类型,服务器,端口,...`，不含完整配置段落） | 拒绝 422 `profile_unsupported` |
+| quantumultx | 支持：Quantumult X 节点行（不支持含 `=,\r\n`/控制符的名称） | 拒绝 422 `profile_unsupported` |
+| singbox | 支持：`{"outbounds":[...],"endpoints":[]}`（支持 ss/vmess/vless/trojan/http/socks5/hysteria2/tuic/anytls；按官方规则校验加密/CIDR/传输字段） | 拒绝 422 `profile_unsupported` |
+| surgemac | 支持：Surge Mac 策略行（与 Surge 行语法独立，不含完整配置段落） | 拒绝 422 `profile_unsupported` |
+| v2ray | 支持：标准 Base64（带填充）URI 列表，与 shadowrocket 字节一致 | 拒绝 422 `profile_unsupported` |
+| json | 支持：两空格缩进 JSON 数组（保留原始节点字段，`<>&` 不转义，校验节点上限/重名/无效函数值） | 拒绝 422 `profile_unsupported` |
 | auto | 支持（需显式 `format=nodes`，按 UA 解析） | 拒绝 422 `auto_requires_nodes` |
 
 ### 模板与 UA 边界
@@ -403,7 +410,7 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 - 签发响应保留 `token`/`id`/`shortPath`，新增 `data.path`：命名分享为 `/share/sub|col/<PathEscape(name)>?token=<token>[&target=...][&format=...]`，别名短链为 `/share/s/<alias>/<token>[?target=...][&format=...]`；均为同源相对路径，不含管理密钥或 Backend 密钥；`shortPath` 仍为不带查询串的基础短链。
 - `options.mode=none` 修复为签发不限时、不限次授权；若同时携带任何过期或次数参数（`expiresIn`、`expiresUnit`、`expiresValue`、`count`、`usedCount`、顶层 `count`/`exp`/`options.exp`）返回 400。扁平 `options.count` / `options.exp` 兼容回退，顶层值优先。
 - 核销：命名分享与短链每次真实 GET 原子核销一次、更新 `lastUsedAt` 并记录最近访问；静态非法 `target`/`format`、`check`、`auto`+非 `nodes`、`profile` 不支持目标等在核销前拒绝，不增加计数。已知边界：短链在核销前无法获知资源类型，`format=profile` + `clash/mihomo/stash` 对订阅合法，若该短链实际指向无完整模板的订阅或组合，会在核销后导出返回 422（不为此扫描全部授权记录）。
-- 旧链接与旧令牌：无 `target`/`format` 的旧分享链接、旧下载地址与既有令牌记录完全保持原行为；旧兼容下载保留旧 UA 推断、`clashmeta`/`v2ray` 别名、无 `format` 时模板语义与流式信封，并接受新参数（非法参数返回 422 兼容信封）；`refresh=true` 在分享入口仍被剥离。
+- 旧链接与旧令牌：无 `target`/`format` 的旧分享链接、旧下载地址与既有令牌记录完全保持原行为；旧兼容下载保留旧 UA 推断、`clashmeta`→`clash` 别名与 `v2ray` 规范目标（正文与原 shadowrocket 字节一致）、无 `format` 时模板语义与流式信封，并接受新参数（非法参数返回 422 兼容信封）；`refresh=true` 在分享入口仍被剥离。
 
 ### 二维码与工作台隐私
 
@@ -413,18 +420,59 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 
 ### 工作台操作路径
 
-- 订阅管理 → 订阅卡片「导出」（卡片按钮：编辑/预览/导出/节点/历史/流量/刷新/分享/删除）或组合订阅卡片「导出」（编辑/多目标预览/导出/删除）打开统一导出弹窗（标题「导出订阅」/「导出组合订阅」）。
-- 弹窗默认「自动识别（按设备 UA）」+「节点列表（nodes）」，打开即执行不核销的 `check=1`；控件含导出客户端（自动识别/通用 URI 明文/通用 Base64/Clash/Mihomo/Stash/Surge/Loon/Shadowrocket/Egern）、内容类型（节点列表 nodes/完整配置 profile）、授权条件（限时/限次/到期时间/不限）、有效时长、最多访问次数、到期时间、设备名称（可选）、短链别名（可选）。按钮：「重新检查兼容性」「预览内容」「下载文件」「生成订阅链接」「完成」；签发结果区有「专属订阅链接（仅显示一次）」及「复制链接」「显示」「二维码」「撤销该链接」；切换客户端/内容类型只更新链接参数不重复签发，修改授权条件后提示需要重新签发（按钮变「重新签发订阅链接」）。
-- 兼容检查通过才允许预览/下载/签发；预览与下载均走管理 GET（不经过 `/share`、不核销授权），下载文件名为清理后的 `<资源名>-<目标>-<nodes|profile>.<yaml|conf|txt>`。旧「多目标导出预览」弹窗保留默认 Clash/无 format，可切目标与内容类型；旧「分享链接」弹窗新增客户端与内容类型选择，只更新链接查询参数、不重新生成令牌、链接不含 `check`；「分享与令牌」页新增客户端与内容类型选择、`data.path` 专属链接与本地二维码，文件类型禁用并提示。
+- 订阅/组合卡片「更多 → 高级导出」或客户端列表底部「高级导出（模板 / 完整配置 / 下载）→ 打开高级导出」打开统一导出弹窗（标题「导出订阅」/「导出组合订阅」）；卡片主体点击或 Enter/空格打开 16 行客户端列表（打开零请求），第35批起卡片快捷按钮不再直接是旧「导出/预览/节点/历史/流量/分享/删除」（详见第35–37批小节）。
+- 高级导出弹窗默认「自动识别（按设备 UA）」+「节点列表（nodes）」，打开即执行不核销的 `check=1`；导出客户端下拉覆盖 16 个规范目标，内容类型为「节点列表（nodes）/完整配置（profile）」；授权条件含限时/限次/到期时间/不限、有效时长、最多访问次数、到期时间、设备名称（可选）、短链别名（可选）。按钮：「重新检查兼容性」「预览内容」「下载文件」「生成订阅链接」「完成」；签发结果区有「专属订阅链接（仅显示一次）」及「复制链接」「显示」「二维码」「撤销该链接」；切换客户端/内容类型只更新链接参数不重复签发，修改授权条件后提示需要重新签发（按钮变「重新签发订阅链接」）。
+- 兼容检查通过才允许预览/下载/签发；预览与下载均走管理 GET（不经过 `/share`、不核销授权），下载文件名为清理后的 `<资源名>-<规范目标>-<nodes|profile>.<扩展名>`（`clash/mihomo/stash/egern`→`yaml`，`surfboard/surge/surgemac/loon/shadowrocket/quantumultx`→`conf`，`singbox/json`→`json`，其余 `txt`）。旧「多目标导出预览」弹窗保留默认 Clash/无 format，可切目标与内容类型（含新增目标）；旧「分享链接」弹窗选择客户端/内容类型只更新 URL、不重签令牌、不含 `check`；「分享与令牌」页选择 16 客户端/内容类型、`data.path` 专属链接与本地二维码，文件类型禁用并提示。
 
 ### 维护测试命令
 
 ```bash
-go test -race ./internal/profile -run 'TestWriteMode|TestCheckMode'
-go test -race ./internal/server -run 'TestExportGrant|TestExportMode32'
-go test -race ./internal/manager -run 'TestExportMode|TestCollectionNameEscaped'
-go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR'
+go test -race ./internal/profile -run 'TestWriteMode|TestCheckMode|TestExtraTargets'
+go test -race ./internal/server -run 'TestExportGrant|TestExportMode32|TestExtraClients36'
+go test -race ./internal/manager -run 'TestExportMode|TestCollectionNameEscaped|TestExtraTargets'
+go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR|TestStudio35'
 ```
+
+## 第35–37批 工作台交互、16 客户端目标与个人长期链接
+
+以下行为已按当前源码核对；全部为本地合成数据回归，未替代真实客户端导入。
+
+### 客户端列表与卡片操作（16 行）
+
+- 订阅卡片快捷按钮为「复制通用链接 / 编辑 / 刷新 / 更多」；组合卡片为「复制通用链接 / 编辑 / 更多」。点击卡片主体或聚焦后按 Enter/空格打开「客户端列表」（`clientDialog`）；「更多」菜单订阅含高级导出、预览、节点、历史、流量、专属分享授权、删除，组合含多目标预览、高级导出、专属分享授权、删除。
+- 客户端列表固定 16 行（规范小写 `target`）：通用订阅(`auto`)、Stash(`stash`)、Mihomo(`mihomo`)、Clash(`clash`)、Egern(`egern`)、Surfboard(`surfboard`)、Surge(`surge`)、Surge Mac(`surgemac`)、Loon(`loon`)、Shadowrocket(`shadowrocket`)、Quantumult X(`quantumultx`)、sing-box(`singbox`)、V2Ray(`v2ray`)、URI(`uri`)、Base64(`base64`)、JSON(`json`)。每行有「查看 / 复制 / 二维码」。打开列表**不发任何请求**，不批量检查或预签发。
+- 「复制」仅在点击时调用一次 `POST /api/v1/personal-links`（订阅 `{type:"sub",resource:"<订阅ID>"}`，组合 `{type:"col",resource:"<组合名>"}`），得到 `{path:"/share/p/..."}` 后同源拼出 `?target=<target>&format=nodes` 并复制；卡片「复制通用链接」固定 `?target=auto&format=nodes`。剪贴板失败（含 Safari 手势过期）显示可见只读兜底输入（全选/手动复制），30 秒、关闭或切换后清除。
+- 「查看」仅对当前行发一次管理域 `GET .../export?...&target=<target>&format=nodes&check=1`；成功打开对应客户端预览，不兼容时展示服务端安全中文原因与分类码且不打开预览。
+- 「二维码」仅在点击时获取同一路径并用离线 `window.StepoutQR` 本地绘制；再次点击只清理不重发；关闭弹窗、切换视图/行、退出登录或 30 秒后清空画布像素与尺寸；不写浏览器存储，不把明文写进 DOM 属性。
+- 列表底部「高级导出（模板 / 完整配置 / 下载）」默认折叠，点「打开高级导出」打开统一导出弹窗（默认「自动识别（按设备 UA）」+「节点列表（nodes）」，打开即执行不核销 `check=1`）。第35批 6 个新增目标只支持纯节点，`format=profile` 返回 422 `profile_unsupported`；`nodes` 不解析也不套用模板；无法表示的协议/字段/加密/重名/节点数返回 422 `field_or_protocol_unsupported`（或 `duplicate_node_name`/`node_count_invalid`）与固定中文提示，不回显节点名、口令或 URL，不静默降级。
+
+### 个人长期只读链接与旧分享/令牌区别
+
+- 管理接口 `POST/DELETE /api/v1/personal-links` 仅主管理员同源；请求严格单 JSON `{type:"sub"|"col",resource:...}`，未知字段/多文档/非法类型/缺失资源固定拒绝，响应 `Cache-Control: no-store`；POST 返回裸 `{path:"/share/p/<22位opaque>/<43位token>"}`，DELETE 返回裸 `{ok:true}`；自动化令牌 403、跨源 403、旧 Backend 密钥 401、旧域管理写入 404。文件不支持个人链接。
+- 公开链接 `/share/p/<opaque>/<token>` 仅 GET，旧域与管理域可用、Hub 域 404；路径固定两段，拒绝 RawPath/Opaque/额外段；查询仅允许单值 `target` 与 `format=nodes`（缺省 `auto`+`nodes`），拒绝 `check/refresh/noCache/name/url/content/$options`、`format=profile`、重复或未知参数（400）；错误凭据统一 404 且不记录输入；复用订阅导出缓存/flight 与组合聚合/渲染重型额度，不核销任何授权；访问记录允许/拒绝尝试（不含输入）。
+- 生命周期：订阅按不可变资源 ID 绑定，组合按持久化稳定身份 `_stepoutIdentity` 绑定（保存在 `collections/groups.json`，不暴露 API；旧组合缺失身份时首次签发才生成并原子写回）。更新配置、恢复历史版本、改名与重启保持同一地址；订阅删除或同名重建（新 ID）、组合删除或同名重建（新身份）、兼容批量替换移除、整站/Gist 恢复移除或恢复前已陈旧绑定均使旧链接 404，重新签发得到新地址；撤销个人链接后旧地址 404，不影响其它资源与旧分享。
+- 与独立分享/令牌区别：
+
+| 维度 | 个人长期只读链接 | 旧分享 / 签发令牌 |
+|---|---|---|
+| 入口 | `POST/DELETE /api/v1/personal-links`；`GET /share/p/<opaque>/<token>` | `POST /api/v1/token`、`/share`；`GET /share/sub\|col\|file/...`、`/share/s/<alias>/<token>` |
+| 有效期/次数 | 长期有效只读、不核销次数（无过期/次数参数） | 可限时/限次/到期/不限，每次 GET 原子核销并更新 `lastUsedAt` |
+| 权限 | 仅绑定单个订阅或组合；仅 `nodes` + 可选 `target`，永远不能访问文件/管理/自选资源 | 可签发 `sub`/`col`/`file`，可带 `target/format`（含 `profile` 静态组合校验） |
+| 撤销 | 同 JSON `DELETE /api/v1/personal-links`（界面先确认）；撤销后旧地址立即 404 | `DELETE /api/v1/tokens/<id>` 或明文入口/旧分享撤销；撤销立即 404 |
+| 列表/存储 | 不出现在令牌列表，不占授权次数；密文与独立密钥存 `personal-links/links.json` + `key.bin`（目录 0700、文件 0600、原子写、最多 4096 条、文件 ≤4 MiB，令牌以 AES-256-GCM 加密） | 授权记录与摘要存 `permissions/`，最多 100000 条，列表返回元数据不含明文 |
+
+### 旧分享显式替换与专属分享授权
+
+- 卡片「更多 → 专属分享授权」或客户端列表底部「专属分享授权」打开 `shareDialog`；**打开不发 POST、不重发也不失效既有分享**。
+- 已有分享（`shared:true` 或当前会话已有路径）时按钮显示「替换现有分享」；点击先弹确认「确认替换」，取消不发请求且旧分享仍可用；确认后仅替换当前资源，旧链接立即失效。订阅/文件保留旧分享区块（客户端/内容类型只改 URL 查询参数、不重签令牌、不含 `check`），组合隐藏旧分享区块并仅提供个人长期链接或到「分享与令牌」签发令牌。
+- 个人长期链接区按钮为「复制个人链接 / 二维码 / 撤销个人链接」；仅点击复制或二维码时 POST 获取，默认掩码，显示/二维码 30 秒自动隐藏并清除；撤销先确认再 DELETE 同 JSON，取消不发请求；切换视图/关闭/退出清空链接、兜底输入、二维码与在途响应，不写浏览器存储。
+- 令牌页支持 16 客户端与 nodes/profile 选择（`data.path` 专属链接、本地二维码、文件类型禁用提示）；文件不存在个人链接，仍走旧分享显式确认替换。
+
+### 备份、恢复与升级回滚影响（第35–37批）
+
+- 个人链接凭据存于当前业务根（默认 `/data/manager/substore/personal-links/`，目录 0700、`links.json`/`key.bin` 0600，明文令牌以 AES-256-GCM 加密、独立随机密钥，最多 4096 条、`links.json` ≤4 MiB）；组合稳定身份 `_stepoutIdentity` 写入 `collections/groups.json`；均不进入整站快照/Gist 备份（备份仍只含 manifest 与订阅/文件资源 JSON）。跨卷恢复需同时保留/迁移整个 `/data/manager`（含业务根 `personal-links/` 与 `collections/groups.json`），否则原个人地址失效需重新签发。
+- 整站/Gist 恢复移除订阅或发现恢复前已陈旧订阅绑定时会失效对应该订阅的个人链接；保留同一资源 ID 的订阅链接继续有效；组合不在整站备份中，恢复不会改写组合身份。
+- 升级不搬迁数据、不改写既有资源/授权/版本/审计；旧组件/旧分享/旧令牌不受影响。回退到第35批前镜像时，`/api/v1/personal-links` 与 `/share/p/...` 不可用（旧分享仍可用），旧组合配置保留未知 JSON 字段但不理解个人链接用途；回滚前先备份整个 `/data/manager`，并预期回退后需继续使用旧分享或重新升级后再用个人链接。部署规格保持纯 Go 单进程、Fly.io `shared-cpu-1x` / 1 CPU / 256 MB、SJC 圣何塞、`GOMAXPROCS=1`、`GOMEMLIMIT=144MiB`、`MAX_CONCURRENT_CONVERSIONS=1`、`MANAGER_CONCURRENCY=1`、`MANAGER_MAX_QUEUE=4`。
 
 ## 通行密钥与版本比较
 

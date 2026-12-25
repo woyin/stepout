@@ -136,9 +136,13 @@ func (h *Handler) compat(w http.ResponseWriter, r *http.Request, offset int) {
 				h.subStoreFailure(w, ErrInvalid)
 				return
 			}
-			if err := h.store.subStoreReplace(kind, docs); err != nil {
+			removed, err := h.store.subStoreReplaceTracked(kind, docs)
+			if err != nil {
 				h.subStoreFailure(w, err)
 				return
+			}
+			if kind == "subscriptions" {
+				h.invalidatePersonalSubscriptions(removed...)
 			}
 			h.subStoreSuccess(w, 200, nil)
 		default:

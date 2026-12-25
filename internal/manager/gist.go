@@ -91,11 +91,13 @@ func (h *Handler) gistRestore(w http.ResponseWriter, r *http.Request, token stri
 		h.error(w, http.StatusBadGateway, "gist backup download failed")
 		return
 	}
-	count, err := h.store.Restore(bytes.NewReader(data))
+	stale := h.personalStaleSubscriptionIDs()
+	count, removed, err := h.store.restoreTracked(bytes.NewReader(data))
 	if err != nil {
 		h.storeError(w, err)
 		return
 	}
+	h.restorePersonalInvalidation(stale, removed)
 	rows, _ := h.allRows()
 	_ = h.runtime.prune(rows)
 	h.json(w, http.StatusOK, map[string]int{"restored": count})

@@ -4,6 +4,10 @@ import "net/http"
 
 // routeShare 优先分发短链路径，其余保留原命名分享入口。
 func (h *Handler) routeShare(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) > 1 && parts[1] == "p" {
+		h.personalShare(w, r)
+		return
+	}
 	if len(parts) > 1 && parts[1] == "s" {
 		h.shortShare(w, r)
 		return

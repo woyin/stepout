@@ -12,6 +12,12 @@
     loon: 'Loon',
     egern: 'Egern',
     shadowrocket: 'Shadowrocket',
+    surfboard: 'Surfboard',
+    surgemac: 'Surge Mac',
+    quantumultx: 'Quantumult X',
+    singbox: 'sing-box',
+    v2ray: 'V2Ray',
+    json: 'JSON',
     uri: 'URI 列表',
     base64: 'Base64 列表',
     text: '原始文本'
@@ -23,10 +29,16 @@
     clash: 'Clash',
     mihomo: 'Mihomo',
     stash: 'Stash',
+    egern: 'Egern',
+    surfboard: 'Surfboard',
     surge: 'Surge',
+    surgemac: 'Surge Mac',
     loon: 'Loon',
     shadowrocket: 'Shadowrocket',
-    egern: 'Egern'
+    quantumultx: 'Quantumult X',
+    singbox: 'sing-box',
+    v2ray: 'V2Ray',
+    json: 'JSON'
   };
   var EXPORT_FORMAT_LABELS = { nodes: '节点列表', profile: '完整配置' };
   var EXPORT_EXTENSIONS = {
@@ -36,12 +48,39 @@
     clash: 'yaml',
     mihomo: 'yaml',
     stash: 'yaml',
+    egern: 'yaml',
+    surfboard: 'conf',
     surge: 'conf',
+    surgemac: 'conf',
     loon: 'conf',
     shadowrocket: 'conf',
-    egern: 'yaml'
+    quantumultx: 'conf',
+    singbox: 'json',
+    v2ray: 'txt',
+    json: 'json'
   };
   var EXPORT_PROFILE_TARGETS = { surge: true, clash: true, mihomo: true, stash: true };
+  // clientCatalog 返回客户端列表固定顺序与规范小写 target，订阅与组合统一使用。
+  function clientCatalog() {
+    return [
+      { name: '通用订阅', target: 'auto', hint: '按设备 UA 自动识别' },
+      { name: 'Stash', target: 'stash', hint: 'Stash YAML' },
+      { name: 'Mihomo', target: 'mihomo', hint: 'Mihomo YAML' },
+      { name: 'Clash', target: 'clash', hint: 'Clash YAML' },
+      { name: 'Egern', target: 'egern', hint: 'Egern YAML' },
+      { name: 'Surfboard', target: 'surfboard', hint: 'Surfboard 配置' },
+      { name: 'Surge', target: 'surge', hint: 'Surge 代理' },
+      { name: 'Surge Mac', target: 'surgemac', hint: 'Surge Mac 配置' },
+      { name: 'Loon', target: 'loon', hint: 'Loon 代理' },
+      { name: 'Shadowrocket', target: 'shadowrocket', hint: 'Shadowrocket 订阅' },
+      { name: 'Quantumult X', target: 'quantumultx', hint: 'Quantumult X 配置' },
+      { name: 'sing-box', target: 'singbox', hint: 'sing-box JSON' },
+      { name: 'V2Ray', target: 'v2ray', hint: 'V2Ray 订阅' },
+      { name: 'URI', target: 'uri', hint: 'URI 明文列表' },
+      { name: 'Base64', target: 'base64', hint: 'Base64 列表' },
+      { name: 'JSON', target: 'json', hint: 'JSON 节点' }
+    ];
+  }
   var SCRIPT_SAMPLE = 'function operator(proxies) {\n  return proxies;\n}';
   var TEMPLATE_SAMPLE = 'rules:\n  - MATCH,DIRECT';
   var MASK_TEXT = '••••••••';
@@ -84,6 +123,10 @@
     preview: null,
     previewSeq: 0,
     share: null,
+    shareSeq: 0,
+    client: null,
+    clientSeq: 0,
+    personalCopySeq: 0,
     flowSeq: 0,
     versions: null,
     versionsSeq: 0,
@@ -100,7 +143,7 @@
     restoreSeq: 0,
     audit: { items: [], loading: false, loaded: false, seq: 0, error: '' },
     toastTimer: 0,
-    maskTimers: { backend: 0, tokenShort: 0, exportGrant: 0, tokenPath: 0 },
+    maskTimers: { backend: 0, tokenShort: 0, exportGrant: 0, tokenPath: 0, clientQr: 0, clientLink: 0, sharePersonal: 0, sharePersonalQr: 0 },
     editorSecrets: { urls: { masked: false, value: '' }, headers: { masked: false, value: '' } },
     nodes: { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', steps: [], data: null },
     pendingExclude: null,
@@ -581,8 +624,20 @@
     setTokenShortVisible(false);
     setTokenPathVisible(false);
     setExportGrantVisible(false);
+    setSharePersonalVisible(false);
     clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
     clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+    clearQrCanvas('clientQrCanvas', 'clientQrWrap');
+    clearQrCanvas('sharePersonalQrCanvas', 'sharePersonalQrWrap');
+    hideClientFallback();
+    window.clearTimeout(state.maskTimers.clientQr);
+    state.maskTimers.clientQr = 0;
+    window.clearTimeout(state.maskTimers.clientLink);
+    state.maskTimers.clientLink = 0;
+    window.clearTimeout(state.maskTimers.sharePersonal);
+    state.maskTimers.sharePersonal = 0;
+    window.clearTimeout(state.maskTimers.sharePersonalQr);
+    state.maskTimers.sharePersonalQr = 0;
   }
 
   // hostOf 提取域名与可选端口，无法解析时返回空串。
@@ -1097,7 +1152,9 @@
     state.collectionEditing = null;
     state.preview = null;
     state.previewSeq += 1;
-    state.share = null;
+    state.personalCopySeq = (state.personalCopySeq || 0) + 1;
+    clearClientSensitive();
+    clearShareSensitive();
     state.flowSeq += 1;
     clearTokenSensitive();
     state.issuedPath = '';
@@ -1217,6 +1274,13 @@
     if (state.export) {
       closeExportDialog();
     }
+    if (state.client || el('clientDialog').open) {
+      closeClientDialog();
+    }
+    if (state.share || el('shareDialog').open) {
+      closeShareDialog();
+    }
+    state.personalCopySeq = (state.personalCopySeq || 0) + 1;
     hideGlobalSecrets();
     state.view = view;
     syncNavUI();
@@ -1534,7 +1598,9 @@
   }
 
   function createSubscriptionCard(item) {
+    var context = { kind: 'subscriptions', id: item.id, name: item.name || item.id, shared: !!item.shared };
     var card = make('article', 'resource-card');
+    var main = make('div', 'card-main');
     var head = make('div', 'card-head');
     var titleWrap = make('div');
     titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名订阅'));
@@ -1548,7 +1614,7 @@
     }
     titleWrap.appendChild(badges);
     head.appendChild(titleWrap);
-    card.appendChild(head);
+    main.appendChild(head);
 
     var meta = make('dl', 'card-meta');
     meta.appendChild(metaRow('ID', item.id, item.id));
@@ -1556,18 +1622,22 @@
     if (item.spec && item.spec.source === 'remote' && Array.isArray(item.spec.urls)) {
       meta.appendChild(metaRow('链接', item.spec.urls.length + ' 个'));
     }
-    card.appendChild(meta);
+    main.appendChild(meta);
+    card.appendChild(bindCardMain(main, context));
 
     var actions = make('div', 'card-actions');
+    actions.appendChild(button('复制通用链接', 'primary', function () { copyGenericLink(context); }));
     actions.appendChild(button('编辑', 'ghost', function () { openEditor('subscriptions', item); }));
-    actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
-    actions.appendChild(button('导出', 'ghost', function () { openExport({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
-    actions.appendChild(button('节点', 'ghost', function () { openNodes(item); }));
-    actions.appendChild(button('历史', 'ghost', function () { openVersions('subscriptions', item); }));
-    actions.appendChild(button('流量', 'ghost', function () { openFlow(item); }));
     actions.appendChild(button('刷新', 'ghost', function () { refreshResource('subscriptions', item); }));
-    actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
-    actions.appendChild(button('删除', 'danger', function () { confirmDeleteResource('subscriptions', item); }));
+    actions.appendChild(buildMoreMenu([
+      ['高级导出', 'ghost', function () { openExport(context); }],
+      ['预览', 'ghost', function () { openPreview(context); }],
+      ['节点', 'ghost', function () { openNodes(item); }],
+      ['历史', 'ghost', function () { openVersions('subscriptions', item); }],
+      ['流量', 'ghost', function () { openFlow(item); }],
+      ['专属分享授权', 'ghost', function () { openShare(context); }],
+      ['删除', 'danger', function () { confirmDeleteResource('subscriptions', item); }]
+    ]));
     card.appendChild(actions);
     return card;
   }
@@ -1623,7 +1693,7 @@
     actions.appendChild(button('编辑', 'ghost', function () { openEditor('files', item); }));
     actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'files', id: item.id, name: item.name || item.id }); }));
     actions.appendChild(button('历史', 'ghost', function () { openVersions('files', item); }));
-    actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'files', id: item.id, name: item.name || item.id }); }));
+    actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'files', id: item.id, name: item.name || item.id, shared: !!item.shared }); }));
     actions.appendChild(button('删除', 'danger', function () { confirmDeleteResource('files', item); }));
     card.appendChild(actions);
     return card;
@@ -1981,7 +2051,9 @@
   }
 
   function createCollectionCard(item) {
+    var context = { kind: 'collection', name: item.name, title: item.name, shared: false };
     var card = make('article', 'resource-card');
+    var main = make('div', 'card-main');
     var head = make('div', 'card-head');
     var titleWrap = make('div');
     titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名组合'));
@@ -2009,18 +2081,23 @@
     }
     titleWrap.appendChild(badges);
     head.appendChild(titleWrap);
-    card.appendChild(head);
+    main.appendChild(head);
 
     var meta = make('dl', 'card-meta');
     meta.appendChild(metaRow('名称', item.name, item.name));
     meta.appendChild(metaRow('来源订阅', subs.length ? subs.join('、') : '未选择'));
-    card.appendChild(meta);
+    main.appendChild(meta);
+    card.appendChild(bindCardMain(main, context));
 
     var actions = make('div', 'card-actions');
+    actions.appendChild(button('复制通用链接', 'primary', function () { copyGenericLink(context); }));
     actions.appendChild(button('编辑', 'ghost', function () { openCollectionEditor(item); }));
-    actions.appendChild(button('多目标预览', 'primary', function () { openPreview({ kind: 'collection', name: item.name, title: item.name }); }));
-    actions.appendChild(button('导出', 'ghost', function () { openExport({ kind: 'collection', name: item.name, title: item.name }); }));
-    actions.appendChild(button('删除', 'danger', function () { confirmDeleteCollection(item); }));
+    actions.appendChild(buildMoreMenu([
+      ['多目标预览', 'primary', function () { openPreview(context); }],
+      ['高级导出', 'ghost', function () { openExport(context); }],
+      ['专属分享授权', 'ghost', function () { openShare(context); }],
+      ['删除', 'danger', function () { confirmDeleteCollection(item); }]
+    ]));
     card.appendChild(actions);
     return card;
   }
@@ -2813,6 +2890,51 @@
     return pathPart + (kept.length ? '?' + kept.join('&') : '');
   }
 
+  // personalLinkBody 构造个人长期链接固定 API 请求体，仅订阅与组合可生成。
+  function personalLinkBody(context) {
+    if (!context || typeof context !== 'object') {
+      return null;
+    }
+    if (context.kind === 'subscriptions' && typeof context.id === 'string' && context.id) {
+      return { type: 'sub', resource: context.id };
+    }
+    if (context.kind === 'collection' && typeof context.name === 'string' && context.name) {
+      return { type: 'col', resource: context.name };
+    }
+    return null;
+  }
+
+  // personalLinkURL 校验个人链接相对路径并只追加同源客户端 target 与 format=nodes。
+  function personalLinkURL(rawPath, target) {
+    var raw = typeof rawPath === 'string' ? rawPath.trim() : '';
+    if (!raw || !/^\/share\/p\/[^\/?#\s]+\/[^\/?#\s]+/.test(raw)) {
+      return '';
+    }
+    var value = typeof target === 'string' ? target.trim() : '';
+    if (!value) {
+      value = 'auto';
+    }
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(value)) {
+      return '';
+    }
+    var relative = exportApplySelection(raw, value, 'nodes');
+    return relative.indexOf('/share/p/') === 0 ? relative : '';
+  }
+
+  // requestPersonalLink 在用户显式点击复制或二维码时获取个人长期链接路径。
+  async function requestPersonalLink(context) {
+    var body = personalLinkBody(context);
+    if (!body) {
+      throw new ApiError(400, '当前资源不支持个人长期链接');
+    }
+    var data = await request('/personal-links', { method: 'POST', body: body });
+    var path = data && typeof data.path === 'string' ? data.path.trim() : '';
+    if (!path) {
+      throw new ApiError(0, '服务端未返回可用的个人链接路径');
+    }
+    return path;
+  }
+
   // exportRuleText 给出当前契约下目标与内容类型的本地规则说明，条件不满足时明确指出原因。
   function exportRuleText(context, target, format) {
     var pieces = [];
@@ -3143,7 +3265,7 @@
       cleaned = 'stepout-export';
     }
     var resolved = target === 'auto' ? resolvedTarget : target;
-    resolved = typeof resolved === 'string' && /^[a-z]+$/.test(resolved) ? resolved : 'auto';
+    resolved = typeof resolved === 'string' && /^[a-z0-9]+$/.test(resolved) ? resolved : 'auto';
     var ext = EXPORT_EXTENSIONS[resolved] || 'txt';
     var suffix = format === 'profile' ? '-profile' : '-nodes';
     return cleaned + '-' + resolved + suffix + '.' + ext;
@@ -3706,6 +3828,388 @@
     }
   }
 
+  // clearClientError 清空客户端列表错误提示，避免旧错误残留到下一次操作。
+  function clearClientError() {
+    var box = el('clientError');
+    if (box) {
+      box.hidden = true;
+      box.textContent = '';
+    }
+  }
+
+  // showClientError 在客户端列表展示安全中文错误，不写入凭据或令牌。
+  function showClientError(message) {
+    var box = el('clientError');
+    if (box) {
+      box.textContent = message;
+      box.hidden = false;
+    }
+  }
+
+  // showClientStatus 展示按需兼容检查或剪贴板兜底状态，tone 对应兼容/不兼容样式。
+  function showClientStatus(message, tone) {
+    var box = el('clientStatus');
+    if (box) {
+      box.className = 'export-check' + (tone ? ' ' + tone : '');
+      box.textContent = message;
+      box.hidden = false;
+    }
+  }
+
+  // clearClientStatus 隐藏客户端列表状态条并重置样式。
+  function clearClientStatus() {
+    var box = el('clientStatus');
+    if (box) {
+      box.className = 'export-check';
+      box.textContent = '';
+      box.hidden = true;
+    }
+  }
+
+  // hideClientFallback 清空剪贴板失败兜底输入框并取消自动隐藏定时器。
+  function hideClientFallback() {
+    window.clearTimeout(state.maskTimers.clientLink);
+    state.maskTimers.clientLink = 0;
+    var input = el('clientFallbackLink');
+    if (input) {
+      input.value = '';
+    }
+    var wrap = el('clientFallbackWrap');
+    if (wrap) {
+      wrap.hidden = true;
+    }
+  }
+
+  // showClientFallback 在浏览器拦截异步剪贴板时展示可选中的合成链接并 30 秒后清除。
+  function showClientFallback(full) {
+    var wrap = el('clientFallbackWrap');
+    if (wrap) {
+      wrap.hidden = false;
+    }
+    var input = el('clientFallbackLink');
+    if (input) {
+      input.value = full;
+      if (typeof input.focus === 'function') {
+        input.focus();
+      }
+      if (typeof input.select === 'function') {
+        input.select();
+      }
+      if (typeof input.scrollIntoView === 'function') {
+        input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+    window.clearTimeout(state.maskTimers.clientLink);
+    state.maskTimers.clientLink = window.setTimeout(function () {
+      hideClientFallback();
+    }, SECRET_REVEAL_MS);
+  }
+
+  // handleClientError 统一处理客户端列表错误，401 时锁定会话并清理。
+  function handleClientError(error) {
+    if (error && error.status === 401) {
+      lockSession(describeError(error));
+      return;
+    }
+    showClientError(describeError(error));
+  }
+
+  // clearClientQr 清理客户端列表二维码画布、标签与定时器，避免二维码或链接残留。
+  function clearClientQr() {
+    window.clearTimeout(state.maskTimers.clientQr);
+    state.maskTimers.clientQr = 0;
+    clearQrCanvas('clientQrCanvas', 'clientQrWrap');
+    var label = el('clientQrLabel');
+    if (label) {
+      label.hidden = true;
+      label.textContent = '';
+    }
+    var ctx = state.client;
+    if (ctx) {
+      ctx.qrTarget = '';
+      ctx.qrOpen = false;
+    }
+  }
+
+  // scheduleClientQrClear 在二维码展示 30 秒后自动清理本地画布。
+  function scheduleClientQrClear() {
+    window.clearTimeout(state.maskTimers.clientQr);
+    state.maskTimers.clientQr = window.setTimeout(function () {
+      clearClientQr();
+    }, SECRET_REVEAL_MS);
+  }
+
+  // clearClientSensitive 清空客户端列表状态、旧异步序号、兜底链接与二维码，关闭/切换/退出时调用。
+  function clearClientSensitive() {
+    state.clientSeq += 1;
+    state.client = null;
+    hideClientFallback();
+    clearClientQr();
+    clearClientError();
+    clearClientStatus();
+    var list = el('clientList');
+    if (list) {
+      clearNode(list);
+    }
+    var subtitle = el('clientSubtitle');
+    if (subtitle) {
+      subtitle.textContent = '';
+    }
+  }
+
+  // closeClientDialog 关闭客户端列表弹窗并立即清理其中的敏感链接与二维码。
+  function closeClientDialog() {
+    closeDialog('clientDialog');
+    clearClientSensitive();
+  }
+
+  // createClientRow 生成客户端列表单行，保留查看/复制/二维码三个显式操作。
+  function createClientRow(client) {
+    var row = make('div', 'client-row');
+    row.id = 'client-row-' + client.target;
+    row.setAttribute('data-client-target', client.target);
+    row.setAttribute('role', 'listitem');
+    var info = make('div', 'client-row-info');
+    info.appendChild(make('strong', 'client-row-name', client.name));
+    if (client.hint) {
+      info.appendChild(make('span', 'client-row-hint', client.hint));
+    }
+    row.appendChild(info);
+    var actions = make('div', 'client-row-actions');
+    var viewBtn = button('查看', 'ghost', function () { viewClient(client); });
+    viewBtn.id = 'client-view-' + client.target;
+    viewBtn.setAttribute('aria-label', '查看 ' + client.name + ' 导出内容');
+    actions.appendChild(viewBtn);
+    var copyBtn = button('复制', 'primary', function () { copyClientLink(client); });
+    copyBtn.id = 'client-copy-' + client.target;
+    copyBtn.setAttribute('aria-label', '复制 ' + client.name + ' 订阅链接');
+    actions.appendChild(copyBtn);
+    var qrBtn = button('二维码', 'ghost', function () { toggleClientQr(client); });
+    qrBtn.id = 'client-qr-' + client.target;
+    qrBtn.setAttribute('aria-label', '生成 ' + client.name + ' 订阅链接二维码');
+    actions.appendChild(qrBtn);
+    row.appendChild(actions);
+    return row;
+  }
+
+  // renderClientList 按固定 16 行顺序渲染客户端列表，不触发任何网络请求。
+  function renderClientList() {
+    var list = el('clientList');
+    if (!list) {
+      return;
+    }
+    clearNode(list);
+    var clients = clientCatalog();
+    for (var i = 0; i < clients.length; i += 1) {
+      list.appendChild(createClientRow(clients[i]));
+    }
+  }
+
+  // openClientList 打开客户端列表弹窗；不批量检查、不预签发个人链接。
+  function openClientList(context) {
+    if (!context) {
+      return;
+    }
+    clearClientSensitive();
+    state.client = { context: context, qrTarget: '', qrOpen: false, copySeq: 0, qrSeq: 0, viewSeq: 0 };
+    var subtitle = el('clientSubtitle');
+    if (subtitle) {
+      subtitle.textContent = context.name || context.title || '';
+    }
+    renderClientList();
+    showDialog('clientDialog');
+  }
+
+  // bindCardMain 让卡片主体可点击、可键盘聚焦并按 Enter/空格打开客户端列表。
+  function bindCardMain(main, context) {
+    main.setAttribute('role', 'button');
+    main.setAttribute('tabindex', '0');
+    main.setAttribute('aria-label', '打开客户端列表：' + (context.name || context.title || ''));
+    main.addEventListener('click', function () { openClientList(context); });
+    main.addEventListener('keydown', function (event) {
+      var key = event && event.key;
+      if (key === 'Enter' || key === ' ' || key === 'Spacebar') {
+        if (typeof event.preventDefault === 'function') {
+          event.preventDefault();
+        }
+        openClientList(context);
+      }
+    });
+    return main;
+  }
+
+  // buildMoreMenu 生成「更多」折叠菜单，收纳其余原有能力且保持键盘可操作。
+  function buildMoreMenu(items) {
+    var details = make('details', 'card-more');
+    var summary = make('summary', 'btn ghost card-more-summary', '更多');
+    summary.setAttribute('aria-label', '更多操作');
+    details.appendChild(summary);
+    var menu = make('div', 'card-more-menu');
+    for (var i = 0; i < items.length; i += 1) {
+      menu.appendChild(button(items[i][0], items[i][1], items[i][2]));
+    }
+    details.appendChild(menu);
+    return details;
+  }
+
+  // copyClientLink 在显式复制时获取个人链接并复制同源客户端 URL，失败时展示手动兜底。
+  async function copyClientLink(client) {
+    var ctx = state.client;
+    if (!ctx || !client) {
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (ctx.copySeq = (ctx.copySeq || 0) + 1);
+    clearClientError();
+    try {
+      var path = await requestPersonalLink(ctx.context);
+      if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.copySeq !== seq) {
+        return false;
+      }
+      var relative = personalLinkURL(path, client.target);
+      if (!relative) {
+        showClientError('服务端未返回可用的个人链接路径');
+        return false;
+      }
+      var full = publicShareOrigin() + relative;
+      var copied = await copyText(full);
+      if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.copySeq !== seq) {
+        return false;
+      }
+      if (!copied) {
+        showClientFallback(full);
+        showClientStatus('浏览器拦截了自动复制，请手动选择并复制链接。', 'error');
+      } else {
+        hideClientFallback();
+      }
+      return copied;
+    } catch (error) {
+      if (state.client === ctx && epoch === state.sessionEpoch) {
+        handleClientError(error);
+      }
+      return false;
+    }
+  }
+
+  // copyGenericLink 让卡片一键复制通用订阅链接（auto + nodes），仅点击时获取个人链接。
+  async function copyGenericLink(context) {
+    var epoch = state.sessionEpoch;
+    var seq = (state.personalCopySeq = (state.personalCopySeq || 0) + 1);
+    try {
+      var path = await requestPersonalLink(context);
+      if (epoch !== state.sessionEpoch || state.personalCopySeq !== seq) {
+        return false;
+      }
+      var relative = personalLinkURL(path, 'auto');
+      if (!relative) {
+        showToast('服务端未返回可用的个人链接', 'error');
+        return false;
+      }
+      var full = publicShareOrigin() + relative;
+      var copied = await copyText(full);
+      if (epoch !== state.sessionEpoch || state.personalCopySeq !== seq) {
+        return false;
+      }
+      if (!copied) {
+        if (!state.client || state.client.context !== context) {
+          openClientList(context);
+        }
+        showClientFallback(full);
+        showClientStatus('浏览器拦截了自动复制，请手动选择并复制链接。', 'error');
+      }
+      return copied;
+    } catch (error) {
+      if (epoch === state.sessionEpoch) {
+        showToast(describeError(error), 'error');
+      }
+      return false;
+    }
+  }
+
+  // toggleClientQr 在显式点击时获取个人链接并本地绘制二维码，再次点击只清理不重复请求。
+  async function toggleClientQr(client) {
+    var ctx = state.client;
+    if (!ctx || !client) {
+      return false;
+    }
+    if (ctx.qrOpen && ctx.qrTarget === client.target) {
+      clearClientQr();
+      return false;
+    }
+    clearClientQr();
+    var epoch = state.sessionEpoch;
+    var seq = (ctx.qrSeq = (ctx.qrSeq || 0) + 1);
+    clearClientError();
+    try {
+      var path = await requestPersonalLink(ctx.context);
+      if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.qrSeq !== seq) {
+        return false;
+      }
+      var relative = personalLinkURL(path, client.target);
+      if (!relative) {
+        showClientError('服务端未返回可用的个人链接路径');
+        return false;
+      }
+      var full = publicShareOrigin() + relative;
+      if (!drawQrToCanvas('clientQrCanvas', 'clientQrWrap', full, el('clientError'))) {
+        return false;
+      }
+      ctx.qrTarget = client.target;
+      ctx.qrOpen = true;
+      var label = el('clientQrLabel');
+      if (label) {
+        label.textContent = '二维码：' + client.name + '（30 秒后自动清除）';
+        label.hidden = false;
+      }
+      scheduleClientQrClear();
+      return true;
+    } catch (error) {
+      if (state.client === ctx && epoch === state.sessionEpoch) {
+        handleClientError(error);
+      }
+      return false;
+    }
+  }
+
+  // viewClient 对当前行按需执行一次不核销兼容检查，成功后打开对应客户端预览。
+  async function viewClient(client) {
+    var ctx = state.client;
+    if (!ctx || !client) {
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (ctx.viewSeq = (ctx.viewSeq || 0) + 1);
+    clearClientError();
+    showClientStatus('正在按需检查 ' + client.name + ' 兼容性…', 'loading');
+    try {
+      var result = await requestCheck(exportURL(ctx.context, client.target, 'nodes', true));
+      if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.viewSeq !== seq) {
+        return false;
+      }
+      if (result.status === 401) {
+        lockSession('管理密钥无效或已失效，请重新输入');
+        return false;
+      }
+      var body = result.body || {};
+      if (result.status === 200 && body.ok === true) {
+        showClientStatus('兼容：' + client.name + ' · 节点列表（nodes）。', 'ok');
+        var context = ctx.context;
+        closeClientDialog();
+        openPreview(context, client.target, 'nodes');
+        return true;
+      }
+      var message = typeof body.message === 'string' && body.message ? body.message : '当前客户端与内容不兼容';
+      var code = typeof body.code === 'string' && body.code ? '（分类：' + body.code + '）' : '';
+      showClientStatus('不兼容：' + message + code, 'error');
+      return false;
+    } catch (error) {
+      if (state.client === ctx && epoch === state.sessionEpoch) {
+        handleClientError(error);
+      }
+      return false;
+    }
+  }
+
   // openExport 打开统一导出弹窗并执行首次不核销兼容检查；此函数不签发令牌。
   function openExport(context) {
     clearExportSensitive();
@@ -3763,11 +4267,11 @@
     return '/download/collection/' + encodeURIComponent(context.name) + query;
   }
 
-  function openPreview(context, target) {
+  function openPreview(context, target, format) {
     state.preview = {
       context: context,
       target: target || (context.kind === 'files' ? 'text' : 'clash'),
-      format: ''
+      format: format || ''
     };
     el('previewTitle').textContent = context.kind === 'collection' ? '组合订阅多目标预览' : '多目标导出预览';
     el('previewSubtitle').textContent = context.name || '';
@@ -3777,7 +4281,7 @@
       el('previewFormatWrap').hidden = context.kind === 'files';
     }
     if (el('previewFormat')) {
-      el('previewFormat').value = '';
+      el('previewFormat').value = state.preview.format;
     }
     el('previewError').hidden = true;
     el('previewError').textContent = '';
@@ -3825,6 +4329,114 @@
     }
   }
 
+  // clearSharePersonalQr 清除专属分享弹窗中的个人二维码与定时器。
+  function clearSharePersonalQr() {
+    window.clearTimeout(state.maskTimers.sharePersonalQr);
+    state.maskTimers.sharePersonalQr = 0;
+    clearQrCanvas('sharePersonalQrCanvas', 'sharePersonalQrWrap');
+  }
+
+  // clearSharePersonalResult 清空个人长期链接展示、掩码、二维码与定时器，关闭/撤销时调用。
+  function clearSharePersonalResult() {
+    clearSharePersonalQr();
+    window.clearTimeout(state.maskTimers.sharePersonal);
+    state.maskTimers.sharePersonal = 0;
+    if (state.share) {
+      state.share.personalPath = '';
+    }
+    var wrap = el('sharePersonalResult');
+    if (wrap) {
+      wrap.hidden = true;
+    }
+    var input = el('sharePersonalPath');
+    if (input) {
+      input.value = '';
+      input.type = 'password';
+    }
+    setSecretButton('sharePersonalToggleBtn', false, '显示个人链接', '隐藏个人链接');
+  }
+
+  // setSharePersonalVisible 控制个人链接显示与掩码，显示 30 秒后自动隐藏并清除二维码。
+  function setSharePersonalVisible(visible) {
+    var input = el('sharePersonalPath');
+    if (!input) {
+      return;
+    }
+    input.type = visible ? 'text' : 'password';
+    setSecretButton('sharePersonalToggleBtn', visible, '显示个人链接', '隐藏个人链接');
+    window.clearTimeout(state.maskTimers.sharePersonal);
+    state.maskTimers.sharePersonal = 0;
+    if (visible) {
+      state.maskTimers.sharePersonal = window.setTimeout(function () {
+        setSharePersonalVisible(false);
+        clearSharePersonalQr();
+      }, SECRET_REVEAL_MS);
+    }
+  }
+
+  // renderSharePersonal 根据个人链接相对路径与当前客户端选择渲染默认掩码的同源地址。
+  function renderSharePersonal() {
+    var share = state.share;
+    var wrap = el('sharePersonalResult');
+    var input = el('sharePersonalPath');
+    if (!share || !share.personalPath) {
+      if (wrap) {
+        wrap.hidden = true;
+      }
+      if (input) {
+        input.value = '';
+        input.type = 'password';
+      }
+      return;
+    }
+    var target = el('shareTarget') && el('shareTarget').value ? el('shareTarget').value : 'auto';
+    var relative = personalLinkURL(share.personalPath, target);
+    var full = relative ? publicShareOrigin() + relative : '';
+    if (input) {
+      input.value = full;
+    }
+    if (wrap) {
+      wrap.hidden = !full;
+    }
+    clearSharePersonalQr();
+    setSharePersonalVisible(false);
+  }
+
+  // clearShareSensitive 清空专属分享弹窗状态、链接、二维码、定时器与旧异步序号。
+  function clearShareSensitive() {
+    state.shareSeq += 1;
+    state.share = null;
+    clearSharePersonalResult();
+    var errorBox = el('shareError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var result = el('shareResult');
+    if (result) {
+      result.hidden = true;
+    }
+    var pathInput = el('sharePath');
+    if (pathInput) {
+      pathInput.value = '';
+    }
+    var pending = el('sharePending');
+    if (pending) {
+      pending.hidden = true;
+    }
+    var notice = el('shareNotice');
+    if (notice) {
+      notice.hidden = true;
+      notice.textContent = '';
+    }
+  }
+
+  // closeShareDialog 关闭专属分享授权弹窗并立即清理其中的链接与二维码。
+  function closeShareDialog() {
+    closeDialog('shareDialog');
+    clearShareSensitive();
+  }
+
   // renderSharePath 根据当前客户端与内容类型选择更新分享链接展示，只改 URL 不重新生成分享令牌。
   function renderSharePath() {
     if (!state.share) {
@@ -3859,79 +4471,336 @@
       hint.textContent = text;
     }
     renderSharePath();
+    if (state.share && state.share.personalPath) {
+      renderSharePersonal();
+    }
+  }
+
+  // updateShareDialogState 同步专属分享弹窗的旧分享/个人链接区块、确认提示与按钮文案。
+  function updateShareDialogState() {
+    var share = state.share;
+    if (!share) {
+      return;
+    }
+    var context = share.context || {};
+    var isCollection = context.kind === 'collection';
+    var isFile = context.kind === 'files';
+    var legacy = el('shareLegacyBlock');
+    if (legacy) {
+      legacy.hidden = isCollection;
+    }
+    var personal = el('sharePersonalWrap');
+    if (personal) {
+      personal.hidden = isFile;
+    }
+    var notice = el('shareNotice');
+    if (notice) {
+      var text = '打开窗口不会自动生成分享；只有点击“生成分享”才会创建，不会影响既有分享。';
+      if (isCollection) {
+        text = '组合订阅不使用旧分享接口：请使用个人长期链接，或到“分享与令牌”签发限时/限次令牌。';
+      } else if (share.shared) {
+        text = '已有分享链接：当前窗口不自动重发，替换旧链接前会要求明确确认。';
+      }
+      notice.textContent = text;
+      notice.hidden = false;
+    }
+    var gen = el('regenerateShareBtn');
+    if (gen) {
+      gen.hidden = isCollection;
+      gen.disabled = isCollection || !!share.busy;
+      gen.textContent = share.shared || share.path ? '替换现有分享' : '生成分享';
+    }
+    var revoke = el('revokeShareBtn');
+    if (revoke) {
+      revoke.hidden = isCollection;
+      revoke.disabled = isCollection || (!share.shared && !share.path) || !!share.busy;
+    }
+    var result = el('shareResult');
+    if (result) {
+      result.hidden = !share.path;
+    }
   }
 
   function openShare(context) {
-    state.share = { context: context, path: '' };
-    el('shareTitle').textContent = '分享链接';
-    el('shareSubtitle').textContent = context.name || '';
-    el('shareError').hidden = true;
-    el('shareError').textContent = '';
-    el('shareResult').hidden = true;
-    el('sharePath').value = '';
+    clearShareSensitive();
+    state.share = {
+      context: context,
+      path: '',
+      shared: !!(context && context.shared),
+      personalPath: '',
+      busy: false,
+      revoking: false,
+      seq: state.shareSeq
+    };
+    el('shareTitle').textContent = '专属分享授权';
+    el('shareSubtitle').textContent = context.name || context.title || '';
+    var errorBox = el('shareError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
     if (el('shareTarget')) {
       el('shareTarget').value = '';
     }
     if (el('shareFormat')) {
       el('shareFormat').value = '';
     }
+    clearSharePersonalResult();
     syncShareSelection();
-    el('sharePending').hidden = true;
+    updateShareDialogState();
     showDialog('shareDialog');
-    generateShare();
   }
 
   async function generateShare() {
-    if (!state.share) {
+    var share = state.share;
+    if (!share || !share.context || share.busy) {
       return;
     }
-    var context = state.share.context;
+    var context = share.context;
+    if (context.kind === 'collection') {
+      showToast('组合订阅请使用个人长期链接，或到“分享与令牌”签发令牌', 'error');
+      return;
+    }
     var errorBox = el('shareError');
-    errorBox.hidden = true;
-    el('sharePending').hidden = false;
-    el('shareResult').hidden = true;
-    try {
-      var data = await request('/' + context.kind + '/' + encodeURIComponent(context.id) + '/share', { method: 'POST', body: {} });
-      if (!state.share || state.share.context !== context) {
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    if (share.shared || share.path) {
+      var ok = await askConfirm('已有分享链接，替换后旧链接将立即失效。确定替换吗？', '确认替换');
+      if (!ok || state.share !== share) {
         return;
       }
-      el('sharePending').hidden = true;
-      state.share.path = data && typeof data.path === 'string' ? data.path : '';
-      if (!state.backend.loaded) {
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (share.seq = (share.seq || 0) + 1);
+    share.busy = true;
+    updateShareDialogState();
+    var pending = el('sharePending');
+    if (pending) {
+      pending.hidden = false;
+    }
+    var result = el('shareResult');
+    if (result) {
+      result.hidden = true;
+    }
+    try {
+      var data = await request('/' + context.kind + '/' + encodeURIComponent(context.id) + '/share', { method: 'POST', body: {} });
+      if (state.share !== share || epoch !== state.sessionEpoch || share.seq !== seq) {
+        return;
+      }
+      share.path = data && typeof data.path === 'string' ? data.path : '';
+      share.shared = true;
+      if (pending) {
+        pending.hidden = true;
+      }
+      if (state.backend && !state.backend.loaded) {
         await loadBackendMeta();
       }
+      if (state.share !== share || epoch !== state.sessionEpoch || share.seq !== seq) {
+        return;
+      }
       renderSharePath();
-      el('shareResult').hidden = false;
+      updateShareDialogState();
       showToast('分享链接已生成', 'success');
       loadView(state.view);
     } catch (error) {
-      el('sharePending').hidden = true;
+      if (state.share !== share) {
+        return;
+      }
+      if (pending) {
+        pending.hidden = true;
+      }
       handleError(error, errorBox);
+    } finally {
+      if (state.share === share) {
+        share.busy = false;
+        updateShareDialogState();
+      }
     }
   }
 
   async function revokeShare() {
-    if (!state.share) {
+    var share = state.share;
+    if (!share || !share.context) {
       return;
     }
-    var context = state.share.context;
+    var context = share.context;
+    if (context.kind === 'collection') {
+      showToast('组合订阅不使用旧分享接口，请在个人长期链接中撤销', 'error');
+      return;
+    }
     var ok = await askConfirm('确定撤销该资源的分享？已分发的链接将立即失效。', '确认撤销');
-    if (!ok) {
+    if (!ok || state.share !== share) {
       return;
     }
+    var epoch = state.sessionEpoch;
     var errorBox = el('shareError');
-    errorBox.hidden = true;
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
     try {
       await request('/' + context.kind + '/' + encodeURIComponent(context.id) + '/share', { method: 'DELETE' });
-      if (state.share && state.share.context === context) {
-        state.share.path = '';
+      if (state.share !== share || epoch !== state.sessionEpoch) {
+        return;
       }
-      el('sharePath').value = '';
-      el('shareResult').hidden = true;
+      share.path = '';
+      share.shared = false;
+      var pathInput = el('sharePath');
+      if (pathInput) {
+        pathInput.value = '';
+      }
+      var result = el('shareResult');
+      if (result) {
+        result.hidden = true;
+      }
+      updateShareDialogState();
       showToast('分享已撤销', 'success');
       loadView(state.view);
     } catch (error) {
       handleError(error, errorBox);
+    }
+  }
+
+  // copySharePersonalLink 在显式点击时获取个人长期链接并复制同源客户端地址。
+  async function copySharePersonalLink() {
+    var share = state.share;
+    if (!share || !share.context) {
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (share.personalCopySeq = (share.personalCopySeq || 0) + 1);
+    var errorBox = el('shareError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      var path = await requestPersonalLink(share.context);
+      if (state.share !== share || epoch !== state.sessionEpoch || share.personalCopySeq !== seq) {
+        return false;
+      }
+      var target = el('shareTarget') && el('shareTarget').value ? el('shareTarget').value : 'auto';
+      var relative = personalLinkURL(path, target);
+      if (!relative) {
+        handleError(new ApiError(0, '服务端未返回可用的个人链接路径'), errorBox);
+        return false;
+      }
+      share.personalPath = path;
+      renderSharePersonal();
+      var copied = await copyText(publicShareOrigin() + relative);
+      if (state.share !== share || epoch !== state.sessionEpoch || share.personalCopySeq !== seq) {
+        return false;
+      }
+      if (!copied) {
+        setSharePersonalVisible(true);
+        var input = el('sharePersonalPath');
+        if (input && typeof input.select === 'function') {
+          input.select();
+        }
+        if (errorBox) {
+          errorBox.textContent = '浏览器拦截了自动复制，请手动选择并复制个人链接。';
+          errorBox.hidden = false;
+        }
+      }
+      return copied;
+    } catch (error) {
+      if (state.share === share && epoch === state.sessionEpoch) {
+        handleError(error, errorBox);
+      }
+      return false;
+    }
+  }
+
+  // toggleSharePersonalQr 在显式点击时获取个人链接并本地绘制二维码，再次点击只清理。
+  async function toggleSharePersonalQr() {
+    var share = state.share;
+    if (!share || !share.context) {
+      return false;
+    }
+    var wrap = el('sharePersonalQrWrap');
+    if (wrap && !wrap.hidden) {
+      clearSharePersonalQr();
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (share.personalQrSeq = (share.personalQrSeq || 0) + 1);
+    var errorBox = el('shareError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      var path = await requestPersonalLink(share.context);
+      if (state.share !== share || epoch !== state.sessionEpoch || share.personalQrSeq !== seq) {
+        return false;
+      }
+      var target = el('shareTarget') && el('shareTarget').value ? el('shareTarget').value : 'auto';
+      var relative = personalLinkURL(path, target);
+      if (!relative) {
+        handleError(new ApiError(0, '服务端未返回可用的个人链接路径'), errorBox);
+        return false;
+      }
+      share.personalPath = path;
+      renderSharePersonal();
+      if (!drawQrToCanvas('sharePersonalQrCanvas', 'sharePersonalQrWrap', publicShareOrigin() + relative, errorBox)) {
+        return false;
+      }
+      setSharePersonalVisible(false);
+      window.clearTimeout(state.maskTimers.sharePersonalQr);
+      state.maskTimers.sharePersonalQr = window.setTimeout(function () {
+        clearSharePersonalQr();
+      }, SECRET_REVEAL_MS);
+      return true;
+    } catch (error) {
+      if (state.share === share && epoch === state.sessionEpoch) {
+        handleError(error, errorBox);
+      }
+      return false;
+    }
+  }
+
+  // revokeSharePersonal 撤销个人长期链接前必须显式确认，再以同 JSON 调用 DELETE。
+  async function revokeSharePersonal() {
+    var share = state.share;
+    if (!share || !share.context || share.revoking) {
+      return false;
+    }
+    var body = personalLinkBody(share.context);
+    if (!body) {
+      showToast('当前资源不支持个人长期链接', 'error');
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var ok = await askConfirm('确定撤销个人长期链接？撤销后所有使用该链接的客户端将立即失效。', '确认撤销');
+    if (!ok || state.share !== share || epoch !== state.sessionEpoch) {
+      return false;
+    }
+    share.revoking = true;
+    var errorBox = el('shareError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      await request('/personal-links', { method: 'DELETE', body: body });
+      if (state.share !== share || epoch !== state.sessionEpoch) {
+        return false;
+      }
+      clearSharePersonalResult();
+      updateShareDialogState();
+      showToast('个人链接已撤销', 'success');
+      return true;
+    } catch (error) {
+      if (state.share === share && epoch === state.sessionEpoch) {
+        handleError(error, errorBox);
+      }
+      return false;
+    } finally {
+      if (state.share === share) {
+        share.revoking = false;
+      }
     }
   }
 
@@ -6080,6 +6949,10 @@
             finishRestorePreview(false);
           } else if (id === 'exportDialog') {
             closeExportDialog();
+          } else if (id === 'clientDialog') {
+            closeClientDialog();
+          } else if (id === 'shareDialog') {
+            closeShareDialog();
           } else {
             closeDialog(id);
           }
@@ -6165,6 +7038,46 @@
     el('revokeShareBtn').addEventListener('click', revokeShare);
     el('shareTarget').addEventListener('change', syncShareSelection);
     el('shareFormat').addEventListener('change', syncShareSelection);
+    el('clientFallbackSelectBtn').addEventListener('click', function () {
+      var input = el('clientFallbackLink');
+      if (input && typeof input.select === 'function') {
+        input.select();
+      }
+    });
+    el('clientAdvancedBtn').addEventListener('click', function () {
+      if (!state.client) {
+        return;
+      }
+      var context = state.client.context;
+      closeClientDialog();
+      openExport(context);
+    });
+    el('clientShareBtn').addEventListener('click', function () {
+      if (!state.client) {
+        return;
+      }
+      var context = state.client.context;
+      closeClientDialog();
+      openShare(context);
+    });
+    el('clientDialog').addEventListener('close', function () {
+      var dialog = el('clientDialog');
+      if (!dialog || !dialog.open) {
+        clearClientSensitive();
+      }
+    });
+    el('sharePersonalToggleBtn').addEventListener('click', function () {
+      setSharePersonalVisible(el('sharePersonalPath').type !== 'text');
+    });
+    el('sharePersonalCopyBtn').addEventListener('click', copySharePersonalLink);
+    el('sharePersonalQrBtn').addEventListener('click', toggleSharePersonalQr);
+    el('sharePersonalRevokeBtn').addEventListener('click', revokeSharePersonal);
+    el('shareDialog').addEventListener('close', function () {
+      var dialog = el('shareDialog');
+      if (!dialog || !dialog.open) {
+        clearShareSensitive();
+      }
+    });
 
     el('exportTarget').addEventListener('change', handleExportSelectionChange);
     el('exportFormat').addEventListener('change', handleExportSelectionChange);

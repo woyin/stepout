@@ -46,7 +46,8 @@ func exportTarget(kind, requested string) (string, bool) {
 		return "clash", true
 	}
 	switch requested {
-	case "clash", "shadowrocket", "loon", "egern", "uri", "mihomo", "surge":
+	case "clash", "shadowrocket", "loon", "egern", "uri", "mihomo", "surge",
+		"surfboard", "quantumultx", "singbox", "json", "surgemac", "v2ray":
 		return requested, true
 	}
 	return "", false

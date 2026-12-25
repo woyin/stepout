@@ -40,7 +40,11 @@ func (h *Handler) collectionsAction(w http.ResponseWriter, r *http.Request) {
 			h.subStoreFailure(w, ErrInvalid)
 			return
 		}
-		h.groupResponse(w, h.groups.Replace(all), 200, all)
+		removed, _, err := h.groups.ReplaceTracked(all)
+		if err == nil {
+			h.invalidatePersonalCollections(removed...)
+		}
+		h.groupResponse(w, err, 200, all)
 	default:
 		h.subStoreMethod(w)
 	}
@@ -71,7 +75,11 @@ func (h *Handler) oneGroup(w http.ResponseWriter, r *http.Request, name string) 
 			h.groupResponse(w, h.groups.Patch(name, patch), 200, nil)
 		}
 	case "DELETE":
-		h.groupResponse(w, h.groups.Delete(name), 200, nil)
+		identity, err := h.groups.DeleteWithIdentity(name)
+		if err == nil {
+			h.invalidatePersonalCollections(identity)
+		}
+		h.groupResponse(w, err, 200, nil)
 	default:
 		h.subStoreMethod(w)
 	}

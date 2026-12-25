@@ -348,6 +348,8 @@ func validateRefreshTargets(kind string, targets []string) error {
 	allowed := map[string]bool{
 		"shadowrocket": true, "loon": true, "egern": true, "clash": true,
 		"uri": true, "mihomo": true, "surge": true,
+		"surfboard": true, "quantumultx": true, "singbox": true,
+		"json": true, "surgemac": true, "v2ray": true,
 	}
 	seen := make(map[string]bool, len(targets))
 	for _, target := range targets {

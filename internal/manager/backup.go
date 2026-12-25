@@ -223,14 +223,20 @@ func (s *Store) snapshotAtLocked(checkedAt time.Time) (BackupInfo, error) {
 // Restore validates a whole generation before atomically publishing its pointer.
 // Resource IDs and share digests survive, but all edit/cache revisions change.
 func (s *Store) Restore(reader io.Reader) (int, error) {
+	count, _, err := s.restoreTracked(reader)
+	return count, err
+}
+
+// restoreTracked 恢复整站资源并返回被移除的订阅 ID 集合。
+func (s *Store) restoreTracked(reader io.Reader) (int, []string, error) {
 	token, err := randomToken()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	name := "records-" + token
 	stage := filepath.Join(s.root, name)
 	if err = os.Mkdir(stage, 0700); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	committed := false
 	defer func() {
@@ -245,20 +251,44 @@ func (s *Store) Restore(reader io.Reader) (int, error) {
 	}
 	_, count, err := parseBackup(reader, s.maxBytes, visit)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	stale := s.subscriptionIDSetLocked()
 	if _, err = s.snapshotLocked(); err != nil {
-		return 0, errors.New("cannot create safety backup; restore cancelled")
+		return 0, nil, errors.New("cannot create safety backup; restore cancelled")
 	}
 	if err = s.commitGenerationLocked(stage, restoredIndex); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	committed = true
-	return count, nil
+	return count, removedSubscriptionIDs(stale, restoredIndex), nil
+}
+
+// subscriptionIDSetLocked 返回当前存储中的订阅 ID 集合。
+func (s *Store) subscriptionIDSetLocked() map[string]bool {
+	out := map[string]bool{}
+	for id, m := range s.index {
+		if m.Summary.Kind == "subscriptions" {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+// removedSubscriptionIDs 返回恢复前存在且恢复后不再是订阅的 ID。
+func removedSubscriptionIDs(oldSet map[string]bool, restored map[string]resourceMeta) []string {
+	var removed []string
+	for id := range oldSet {
+		if m, ok := restored[id]; !ok || m.Summary.Kind != "subscriptions" {
+			removed = append(removed, id)
+		}
+	}
+	sort.Strings(removed)
+	return removed
 }
 
 // commitGenerationLocked publishes complete resource sets through one durable

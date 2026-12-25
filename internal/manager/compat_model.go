@@ -297,14 +297,23 @@ func (s *Store) subStoreSave(kind, name string, patch subStoreDocument, create b
 	return r, nil
 }
 func (s *Store) subStoreDelete(kind, name, expected string) error {
+	_, err := s.subStoreDeleteTracked(kind, name, expected)
+	return err
+}
+
+// subStoreDeleteTracked 按兼容名称删除资源并返回被删除记录。
+func (s *Store) subStoreDeleteTracked(kind, name, expected string) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := s.subStoreLookupLocked(kind, name)
 	if err != nil {
-		return err
+		return Record{}, err
 	}
 	if expected != "" && expected != revision(r) {
-		return ErrConflict
+		return Record{}, ErrConflict
 	}
-	return s.deleteLocked(r)
+	if err := s.deleteLocked(r); err != nil {
+		return Record{}, err
+	}
+	return r, nil
 }

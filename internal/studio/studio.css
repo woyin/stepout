@@ -1944,3 +1944,158 @@ code {
     padding: 0;
   }
 }
+
+/* 第35批：精简卡片、统一客户端列表与专属分享授权 */
+.card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  outline: none;
+}
+
+.card-main:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+.card-main:hover .card-title {
+  color: var(--primary);
+}
+
+.card-more {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-more-summary {
+  display: block;
+  width: 100%;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.card-more-summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  max-width: min(240px, calc(100vw - 48px));
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.card-more-menu .btn {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.client-dialog .modal-body {
+  display: grid;
+  gap: 12px;
+}
+
+.client-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  min-width: 0;
+}
+
+.client-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.client-row-name {
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.client-row-hint {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.client-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 1 auto;
+}
+
+.client-row-actions .btn {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+.advanced-details {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.advanced-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.advanced-details p {
+  margin: 8px 0;
+}
+
+@media (max-width: 560px) {
+  .client-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .client-row-actions {
+    justify-content: stretch;
+  }
+
+  .client-row-actions .btn {
+    flex: 1 1 0;
+  }
+
+  .card-more-menu {
+    left: auto;
+    right: 0;
+    max-width: calc(100vw - 48px);
+  }
+}

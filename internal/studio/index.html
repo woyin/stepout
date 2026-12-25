@@ -307,9 +307,15 @@
                   <option value="clash">Clash</option>
                   <option value="mihomo">Mihomo</option>
                   <option value="stash">Stash</option>
+                  <option value="surfboard">Surfboard</option>
                   <option value="surge">Surge</option>
+                  <option value="surgemac">Surge Mac</option>
                   <option value="loon">Loon</option>
                   <option value="shadowrocket">Shadowrocket</option>
+                  <option value="quantumultx">Quantumult X</option>
+                  <option value="singbox">sing-box</option>
+                  <option value="v2ray">V2Ray</option>
+                  <option value="json">JSON</option>
                   <option value="egern">Egern</option>
                 </select>
               </div>
@@ -546,10 +552,16 @@
                   <select id="gistTarget" class="input">
                     <option value="clash">Clash</option>
                     <option value="mihomo">Mihomo</option>
+                    <option value="surfboard">Surfboard</option>
                     <option value="surge">Surge</option>
+                    <option value="surgemac">Surge Mac</option>
                     <option value="loon">Loon</option>
                     <option value="egern">Egern</option>
                     <option value="shadowrocket">Shadowrocket</option>
+                    <option value="quantumultx">Quantumult X</option>
+                    <option value="singbox">sing-box</option>
+                    <option value="v2ray">V2Ray</option>
+                    <option value="json">JSON</option>
                     <option value="uri">URI 列表</option>
                     <option value="text">原始文本</option>
                   </select>
@@ -939,10 +951,16 @@
               <option value="clash">Clash</option>
               <option value="mihomo">Mihomo</option>
               <option value="stash">Stash</option>
+              <option value="egern">Egern</option>
+              <option value="surfboard">Surfboard</option>
               <option value="surge">Surge</option>
+              <option value="surgemac">Surge Mac</option>
               <option value="loon">Loon</option>
               <option value="shadowrocket">Shadowrocket</option>
-              <option value="egern">Egern</option>
+              <option value="quantumultx">Quantumult X</option>
+              <option value="singbox">sing-box</option>
+              <option value="v2ray">V2Ray</option>
+              <option value="json">JSON</option>
             </select>
           </div>
           <div class="field">
@@ -1037,6 +1055,39 @@
     </div>
   </dialog>
 
+  <dialog id="clientDialog" class="modal modal-wide client-dialog" aria-labelledby="clientTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="clientTitle">客户端列表</h2>
+        <p id="clientSubtitle" class="muted">选择客户端查看、复制或生成本地二维码；打开窗口不会自动签名或批量检查。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="clientDialog" aria-label="关闭客户端列表">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="clientError" class="form-error" role="alert" hidden></p>
+      <p id="clientStatus" class="export-check" role="status" aria-live="polite" hidden></p>
+      <div id="clientList" class="client-list" role="list" aria-label="客户端列表"></div>
+      <div id="clientFallbackWrap" class="copy-row" hidden>
+        <label class="field-label" for="clientFallbackLink">请手动复制链接</label>
+        <input id="clientFallbackLink" class="input code" type="text" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="clientFallbackSelectBtn" class="btn ghost" type="button">全选</button>
+      </div>
+      <div id="clientQrWrap" class="qr-wrap" hidden>
+        <canvas id="clientQrCanvas" class="qr-canvas" aria-label="客户端订阅链接二维码"></canvas>
+      </div>
+      <p id="clientQrLabel" class="field-hint" hidden></p>
+      <details id="clientAdvancedDetails" class="advanced-details">
+        <summary>高级导出（模板 / 完整配置 / 下载）</summary>
+        <p class="field-hint">高级导出保留预览内容、下载文件、模板与完整配置选择，并展示安全兼容错误；仅在显式打开时执行兼容检查。</p>
+        <button id="clientAdvancedBtn" class="btn ghost" type="button">打开高级导出</button>
+      </details>
+    </div>
+    <div class="modal-actions">
+      <button id="clientShareBtn" class="btn ghost" type="button">专属分享授权</button>
+      <button class="btn primary" type="button" data-close="clientDialog">关闭</button>
+    </div>
+  </dialog>
+
   <dialog id="previewDialog" class="modal modal-wide" aria-labelledby="previewTitle">
     <div class="modal-head">
       <div>
@@ -1053,9 +1104,15 @@
           <option value="mihomo">Mihomo</option>
           <option value="stash">Stash</option>
           <option value="surge">Surge</option>
+          <option value="surgemac">Surge Mac</option>
           <option value="loon">Loon</option>
           <option value="egern">Egern</option>
+          <option value="surfboard">Surfboard</option>
           <option value="shadowrocket">Shadowrocket</option>
+          <option value="quantumultx">Quantumult X</option>
+          <option value="singbox">sing-box</option>
+          <option value="v2ray">V2Ray</option>
+          <option value="json">JSON</option>
           <option value="uri">URI 列表</option>
           <option value="base64">Base64 列表</option>
           <option value="auto">自动识别（按设备 UA）</option>
@@ -1087,53 +1144,81 @@
   <dialog id="shareDialog" class="modal" aria-labelledby="shareTitle">
     <div class="modal-head">
       <div>
-        <h2 id="shareTitle">分享链接</h2>
-        <p id="shareSubtitle" class="muted">任何拿到链接的人都可以访问该导出。</p>
+        <h2 id="shareTitle">专属分享授权</h2>
+        <p id="shareSubtitle" class="muted">打开窗口不会自动生成或替换已有分享；只有明确确认后才会替换旧分享。</p>
       </div>
       <button class="icon-btn" type="button" data-close="shareDialog" aria-label="关闭分享窗口">×</button>
     </div>
     <div class="modal-body">
       <p id="shareError" class="form-error" role="alert" hidden></p>
-      <div class="field-grid">
-        <div class="field">
-          <label class="field-label" for="shareTarget">客户端（可选）</label>
-          <select id="shareTarget" class="input">
-            <option value="">默认（旧行为）</option>
-            <option value="auto">自动识别（按设备 UA）</option>
-            <option value="uri">通用 URI 明文</option>
-            <option value="base64">通用 Base64</option>
-            <option value="clash">Clash</option>
-            <option value="mihomo">Mihomo</option>
-            <option value="stash">Stash</option>
-            <option value="surge">Surge</option>
-            <option value="loon">Loon</option>
-            <option value="shadowrocket">Shadowrocket</option>
-            <option value="egern">Egern</option>
-          </select>
+      <p id="shareNotice" class="notice-inline" hidden></p>
+      <div id="shareLegacyBlock">
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="shareTarget">客户端（可选）</label>
+            <select id="shareTarget" class="input">
+              <option value="">默认（旧行为）</option>
+              <option value="auto">自动识别（按设备 UA）</option>
+              <option value="uri">通用 URI 明文</option>
+              <option value="base64">通用 Base64</option>
+              <option value="clash">Clash</option>
+              <option value="mihomo">Mihomo</option>
+              <option value="stash">Stash</option>
+              <option value="egern">Egern</option>
+              <option value="surfboard">Surfboard</option>
+              <option value="surge">Surge</option>
+              <option value="surgemac">Surge Mac</option>
+              <option value="loon">Loon</option>
+              <option value="shadowrocket">Shadowrocket</option>
+              <option value="quantumultx">Quantumult X</option>
+              <option value="singbox">sing-box</option>
+              <option value="v2ray">V2Ray</option>
+              <option value="json">JSON</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="shareFormat">内容类型（可选）</label>
+            <select id="shareFormat" class="input">
+              <option value="">默认（旧行为）</option>
+              <option value="nodes">节点列表</option>
+              <option value="profile">完整配置</option>
+            </select>
+          </div>
         </div>
-        <div class="field">
-          <label class="field-label" for="shareFormat">内容类型（可选）</label>
-          <select id="shareFormat" class="input">
-            <option value="">默认（旧行为）</option>
-            <option value="nodes">节点列表</option>
-            <option value="profile">完整配置</option>
-          </select>
+        <p id="shareSelectionHint" class="field-hint">默认保持旧行为；选择客户端或内容类型后会追加 target 与 format 查询参数，只更新链接，不会重新生成分享令牌。分享链接不执行兼容性检查（不接受 check 参数），不兼容的选择在访问时会返回 422。</p>
+        <div id="shareResult" hidden>
+          <label class="field-label" for="sharePath">分享路径</label>
+          <div class="copy-row">
+            <input id="sharePath" class="input code" type="text" readonly>
+            <button id="copyShareBtn" class="btn primary" type="button">复制</button>
+          </div>
+          <p class="field-hint">只读路径，可在浏览器中打开验证。替换已有分享前会要求确认替换，旧链接在确认替换后立即失效。</p>
+        </div>
+        <p id="sharePending" class="muted" hidden>正在生成分享链接…</p>
+      </div>
+      <div id="sharePersonalWrap" class="export-block">
+        <h3 class="panel-subtitle">个人长期链接</h3>
+        <p class="field-hint">仅点击“复制个人链接”或“二维码”时才获取个人长期链接；跨重启保持同一地址，独立于管理密钥与旧分享摘要。撤销前会要求确认。</p>
+        <div id="sharePersonalResult" hidden>
+          <label class="field-label" for="sharePersonalPath">个人链接（默认掩码）</label>
+          <div class="copy-row">
+            <input id="sharePersonalPath" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button id="sharePersonalToggleBtn" class="btn ghost" type="button" aria-label="显示个人链接" aria-pressed="false">显示</button>
+          </div>
+        </div>
+        <div id="sharePersonalQrWrap" class="qr-wrap" hidden>
+          <canvas id="sharePersonalQrCanvas" class="qr-canvas" aria-label="个人长期链接二维码"></canvas>
+        </div>
+        <div class="toolbar toolbar-left">
+          <button id="sharePersonalCopyBtn" class="btn primary" type="button">复制个人链接</button>
+          <button id="sharePersonalQrBtn" class="btn ghost" type="button">二维码</button>
+          <button id="sharePersonalRevokeBtn" class="btn danger" type="button">撤销个人链接</button>
         </div>
       </div>
-      <p id="shareSelectionHint" class="field-hint">默认保持旧行为；选择客户端或内容类型后会追加 target 与 format 查询参数，只更新链接，不会重新生成分享令牌。分享链接不执行兼容性检查（不接受 check 参数），不兼容的选择在访问时会返回 422。</p>
-      <div id="shareResult" hidden>
-        <label class="field-label" for="sharePath">分享路径</label>
-        <div class="copy-row">
-          <input id="sharePath" class="input code" type="text" readonly>
-          <button id="copyShareBtn" class="btn primary" type="button">复制</button>
-        </div>
-        <p class="field-hint">只读路径，可在浏览器中打开验证。重新生成会让旧链接失效。</p>
-      </div>
-      <p id="sharePending" class="muted" hidden>正在生成分享链接…</p>
     </div>
     <div class="modal-actions">
       <button id="revokeShareBtn" class="btn danger" type="button">撤销分享</button>
-      <button id="regenerateShareBtn" class="btn ghost" type="button">重新生成</button>
+      <button id="regenerateShareBtn" class="btn ghost" type="button">生成分享</button>
       <button class="btn primary" type="button" data-close="shareDialog">完成</button>
     </div>
   </dialog>

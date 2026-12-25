@@ -85,6 +85,7 @@ type Handler struct {
 	notifyDone        chan struct{}
 	notifyClient      *http.Client
 	notifyDedupe      notifyDeduper
+	personalLinks     *PersonalLinks
 }
 
 func New(cfg Config) (*Handler, error) {
@@ -355,6 +356,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := h.store.Delete(kind, id); err != nil {
 			h.storeError(w, err)
 			return
+		}
+		if kind == "subscriptions" {
+			h.invalidatePersonalSubscriptions(id)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:

@@ -24,9 +24,9 @@ func runScript(ctx context.Context, script string, nodes []subscription.Node) ([
 	return scriptvm.Run(ctx, script, nodes)
 }
 
-// resolveTemplateForMode 在 nodes 模式跳过模板解析，其余模式沿用模板文件引用校验。
+// resolveTemplateForMode 在 nodes 模式或纯节点目标跳过模板解析，其余模式沿用模板文件引用校验。
 func (h *Handler) resolveTemplateForMode(r Record, target, format string) (string, error) {
-	if format == exportFormatNodes {
+	if format == exportFormatNodes || exportNodeOnlyTarget(target) {
 		return "", nil
 	}
 	return h.resolveTemplate(r, target)
@@ -68,10 +68,13 @@ func (h *Handler) render(r Record, nodes []subscription.Node, key, target string
 	return out, nil
 }
 
-// exportContentType 按目标返回导出响应类型，Clash 系列与 Egern 使用 YAML。
+// exportContentType 按目标返回导出响应类型：Clash 系列与 Egern 为 YAML，json 与 singbox 为 JSON。
 func exportContentType(target string) string {
-	if target == "clash" || target == "mihomo" || target == "stash" || target == "egern" {
+	switch target {
+	case "clash", "mihomo", "stash", "egern":
 		return "application/yaml; charset=utf-8"
+	case "json", "singbox":
+		return "application/json; charset=utf-8"
 	}
 	return "text/plain; charset=utf-8"
 }

@@ -27,3 +27,6 @@
 - `compat_model.go`：原版扁平文档与原生资源映射、按名称或 ID 查找、原子合并更新及描述元数据保留。
 - `compat_store.go`：完整订阅/文件集合的验证、安全快照和原子替换，复用快照恢复的数据代切换。
 - `compat_test.go`：发布契约、冲突、编码名称、元数据持久化、并发、远程请求头及批量替换回归测试。
+- `personal_link.go` / `personal_http.go` / `personal_lifecycle.go`：第36批个人长期只读链接。管理接口 `POST/DELETE /api/v1/personal-links` 严格单 JSON `{type:"sub"|"col",resource}` 返回裸 `{path:"/share/p/<22位opaque>/<43位token>"}` / `{ok:true}`；公开 `GET /share/p/{opaque}/{token}` 仅允许单值 `target` 与 `format=nodes`、拒绝 `check/refresh/profile` 与额外参数、不核销授权并复用订阅导出缓存/flight 与组合渲染重型额度。凭据存业务根 `personal-links/links.json` + 独立 AES-256-GCM `key.bin`（0700/0600、原子写、最多 4096 条、文件 ≤4 MiB），明文令牌不落盘；订阅绑定不可变 ID、组合绑定 `collections/groups.json` 的 `_stepoutIdentity`；删除/同名重建/兼容批量替换/整站与 Gist 恢复失效对应链接，更新/改名/版本恢复/重启保持。
+- `personal_link_test.go` / `personal_links_lifecycle_test.go`：个人链接签发/撤销/重启/并发/路径与查询拒绝/加解密/上限/生命周期与恢复失效回归。
+- `extra_targets_test.go`：第35批新增 6 个纯节点目标（surfboard/quantumultx/singbox/json/surgemac/v2ray）的目标解析、旧别名、UA、签发、缓存隔离、兼容下载/分享与脱敏错误矩阵回归；`export_mode.go` / `export_grant.go` / `hotpath.go` / `render.go` 同步 16 客户端与扩展名辅助函数，`backup.go` / `compat*.go` / `gist.go` / `admin.go` 接入个人链接失效钩子。

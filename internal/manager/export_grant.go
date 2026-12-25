@@ -9,6 +9,7 @@ import (
 var grantTargets = map[string]struct{}{
 	"auto": {}, "uri": {}, "base64": {}, "clash": {}, "mihomo": {},
 	"stash": {}, "surge": {}, "loon": {}, "shadowrocket": {}, "egern": {},
+	"surfboard": {}, "quantumultx": {}, "singbox": {}, "json": {}, "surgemac": {}, "v2ray": {},
 }
 
 // grantFormats 列出可选 format 取值，空值表示保留旧导出语义。

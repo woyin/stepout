@@ -374,11 +374,13 @@ func (h *Handler) backupDownload(w http.ResponseWriter, r *http.Request) {
 		h.extraFailure(w, fmt.Errorf("%w: %v", errExtraGist, err))
 		return
 	}
-	count, err := h.store.Restore(bytes.NewReader(data))
+	stale := h.personalStaleSubscriptionIDs()
+	count, removed, err := h.store.restoreTracked(bytes.NewReader(data))
 	if err != nil {
 		h.extraFailure(w, err)
 		return
 	}
+	h.restorePersonalInvalidation(stale, removed)
 	rows, _ := h.allRows()
 	_ = h.runtime.prune(rows)
 	h.subStoreSuccess(w, http.StatusOK, map[string]int{"restored": count})
@@ -602,9 +604,13 @@ func (h *Handler) handleCompatDelete(w http.ResponseWriter, r *http.Request, kin
 		h.subStoreFailure(w, errSubStoreUnsupported)
 		return
 	}
-	if err := h.store.subStoreDelete(kind, name, strings.Trim(r.Header.Get("If-Match"), "\"")); err != nil {
+	record, err := h.store.subStoreDeleteTracked(kind, name, strings.Trim(r.Header.Get("If-Match"), "\""))
+	if err != nil {
 		h.subStoreFailure(w, err)
 		return
+	}
+	if kind == "subscriptions" {
+		h.invalidatePersonalSubscriptions(record.ID)
 	}
 	h.subStoreSuccess(w, http.StatusOK, nil)
 }

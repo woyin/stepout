@@ -22,6 +22,9 @@ func Write(w io.Writer, nodes []subscription.Node, target, template string) erro
 		return errors.New("writer is nil")
 	}
 	normalized := strings.ToLower(strings.TrimSpace(target))
+	if isExtraNodeTarget(normalized) {
+		return writeExtraNodeTarget(w, nodes, normalized)
+	}
 	switch normalized {
 	case "", "clash", "mihomo", "stash":
 		return writeClash(w, nodes, template)

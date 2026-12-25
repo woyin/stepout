@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 // 导出格式常量：空值保留旧导出语义，nodes 为纯节点内容，profile 为完整配置。
@@ -39,16 +40,30 @@ func managementExportAllowed(ctx context.Context) bool {
 	return allowed && !legacyBackendAliasRequest(ctx)
 }
 
-// exportTargetAllowed 列出新契约允许的全部规范导出目标。
+// exportTargetAllowed 列出新契约允许的全部规范导出目标，含第35批六种纯节点目标。
 var exportTargetAllowed = map[string]bool{
 	"clash": true, "mihomo": true, "stash": true, "surge": true, "loon": true,
 	"shadowrocket": true, "egern": true, "uri": true, "base64": true,
+	"surfboard": true, "quantumultx": true, "singbox": true,
+	"json": true, "surgemac": true, "v2ray": true,
 }
 
-// legacyExportTargetAliases 保留旧兼容下载入口的目标别名语义。
+// exportNodeOnlyTargets 列出仅支持纯节点输出的第35批目标，这类目标不接受模板与完整配置。
+var exportNodeOnlyTargets = map[string]bool{
+	"surfboard": true, "quantumultx": true, "singbox": true,
+	"json": true, "surgemac": true, "v2ray": true,
+}
+
+// exportNodeOnlyTarget 判断目标是否只支持纯节点输出。
+func exportNodeOnlyTarget(target string) bool {
+	return exportNodeOnlyTargets[strings.ToLower(strings.TrimSpace(target))]
+}
+
+// legacyExportTargetAliases 保留旧兼容下载入口的别名语义。
+// v2ray 已成为规范目标且输出与 shadowrocket 字节一致，旧 ?target=v2ray 链接继续按相同内容解析，
+// 因此不再需要映射到 shadowrocket，检查与缓存均可报告规范 v2ray。
 var legacyExportTargetAliases = map[string]string{
 	"clashmeta": "clash",
-	"v2ray":     "shadowrocket",
 }
 
 // exportCheckCodes 列出渲染检查允许对外暴露的固定安全分类。
@@ -60,11 +75,34 @@ var exportCheckCodes = map[string]bool{
 }
 
 // inferExportTargetFromUA 按兼容优先级从 User-Agent 推断客户端目标，未识别返回空串。
+// 旧客户端顺序保持在前，第35批新增客户端仅在旧规则全部未命中时参与推断。
 func inferExportTargetFromUA(ua string) string {
 	lower := strings.ToLower(ua)
 	for _, name := range []string{"surge", "mihomo", "shadowrocket", "egern", "loon", "stash", "clash"} {
 		if strings.Contains(lower, name) {
 			return name
+		}
+	}
+	return inferExtraTargetFromUA(lower)
+}
+
+// extraUAMatches 按固定顺序列出新增客户端 UA 关键词与规范目标。
+var extraUAMatches = []struct {
+	needle string
+	target string
+}{
+	{"surfboard", "surfboard"},
+	{"quantumult", "quantumultx"},
+	{"sing-box", "singbox"},
+	{"singbox", "singbox"},
+	{"v2ray", "v2ray"},
+}
+
+// inferExtraTargetFromUA 在旧 UA 规则未命中后匹配新增客户端关键词。
+func inferExtraTargetFromUA(lower string) string {
+	for _, match := range extraUAMatches {
+		if strings.Contains(lower, match.needle) {
+			return match.target
 		}
 	}
 	return ""
@@ -157,6 +195,9 @@ func resolveExportMode(kind, rawTarget, rawFormat, ua string, compat, inferOnEmp
 	}
 	if modeErr := validateExportModeStatic(kind, rawNorm, target, format); modeErr != nil {
 		return "", "", modeErr
+	}
+	if format == exportFormatLegacy && rawNorm != "auto" && exportNodeOnlyTarget(target) {
+		format = exportFormatNodes
 	}
 	return target, format, nil
 }
@@ -263,7 +304,7 @@ func exportKindName(kind string) string {
 	return ""
 }
 
-// validateShareModeRequest 在核销前拒绝分享中的 check 与静态非法新 format 参数。
+// validateShareModeRequest 在核销前拒绝分享中的 check、非法目标与静态非法 format 参数。
 func (h *Handler) validateShareModeRequest(w http.ResponseWriter, r *http.Request, kind string, p []string) bool {
 	q := r.URL.Query()
 	if _, exists := q["check"]; exists {
@@ -272,13 +313,6 @@ func (h *Handler) validateShareModeRequest(w http.ResponseWriter, r *http.Reques
 	}
 	rawTarget := downloadRequestedTarget(r, p)
 	rawFormat := q.Get("format")
-	if rawFormat == "" {
-		if strings.EqualFold(strings.TrimSpace(rawTarget), "auto") {
-			h.subStoreFailure(w, errSubStoreUnsupported)
-			return false
-		}
-		return true
-	}
 	mapped := exportKindName(kind)
 	if mapped == "" {
 		mapped = "subscriptions"
@@ -286,6 +320,86 @@ func (h *Handler) validateShareModeRequest(w http.ResponseWriter, r *http.Reques
 	if _, _, modeErr := resolveExportMode(mapped, rawTarget, rawFormat, r.UserAgent(), true, true); modeErr != nil {
 		h.subStoreFailure(w, errSubStoreUnsupported)
 		return false
+	}
+	return true
+}
+
+// exportFileExtensions 与前端扩展名表保持一致，为规范目标提供安全下载扩展名。
+var exportFileExtensions = map[string]string{
+	"clash": "yaml", "mihomo": "yaml", "stash": "yaml", "egern": "yaml",
+	"surfboard": "conf", "surge": "conf", "surgemac": "conf", "loon": "conf",
+	"shadowrocket": "conf", "quantumultx": "conf",
+	"singbox": "json", "json": "json",
+	"auto": "txt", "uri": "txt", "base64": "txt", "v2ray": "txt",
+}
+
+// exportFileExtension 返回目标对应的下载扩展名，未知目标回落 txt。
+func exportFileExtension(target string) string {
+	if ext, ok := exportFileExtensions[strings.ToLower(strings.TrimSpace(target))]; ok {
+		return ext
+	}
+	return "txt"
+}
+
+// exportDownloadFilename 由资源名、目标与格式生成安全下载文件名，扩展名按规范目标映射。
+func exportDownloadFilename(name, target, resolvedTarget, format string) string {
+	cleaned := sanitizeDownloadName(name)
+	resolved := target
+	if resolved == "auto" {
+		resolved = resolvedTarget
+	}
+	if !validDownloadTargetToken(resolved) {
+		resolved = "auto"
+	}
+	suffix := "-nodes"
+	if format == exportFormatProfile {
+		suffix = "-profile"
+	}
+	return cleaned + "-" + resolved + suffix + "." + exportFileExtension(resolved)
+}
+
+// sanitizeDownloadName 去除控制字符、替换路径分隔符并限制下载文件名主体长度。
+func sanitizeDownloadName(name string) string {
+	var builder strings.Builder
+	lastSpace := false
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		r = normalizeNameRune(r)
+		if r == ' ' && lastSpace {
+			continue
+		}
+		lastSpace = r == ' '
+		builder.WriteRune(r)
+	}
+	cleaned := strings.Trim(builder.String(), ". ")
+	if utf8.RuneCountInString(cleaned) > 64 {
+		cleaned = string([]rune(cleaned)[:64])
+	}
+	if cleaned == "" {
+		return "stepout-export"
+	}
+	return cleaned
+}
+
+// normalizeNameRune 将路径分隔符替换为下划线，其余已过滤控制字符的字符原样保留。
+func normalizeNameRune(r rune) rune {
+	if strings.ContainsRune(`\/:*?"<>|`, r) {
+		return '_'
+	}
+	return r
+}
+
+// validDownloadTargetToken 判断目标是否为可安全用于文件名的规范小写标识（允许数字，如 v2ray）。
+func validDownloadTargetToken(target string) bool {
+	if target == "" || len(target) > 32 {
+		return false
+	}
+	for _, r := range target {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
 	}
 	return true
 }
