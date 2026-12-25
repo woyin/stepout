@@ -72,6 +72,7 @@ var exportCheckCodes = map[string]bool{
 	"template_invalid": true, "node_count_invalid": true, "duplicate_node_name": true,
 	"format_unsupported": true, "target_not_resolved": true, "target_unsupported": true,
 	"profile_unsupported": true, "field_or_protocol_unsupported": true, "render_invalid": true,
+	"unsupported_proxy_not_includable": true,
 }
 
 // inferExportTargetFromUA 按兼容优先级从 User-Agent 推断客户端目标，未识别返回空串。
@@ -226,19 +227,20 @@ func exportModeStatus(code string) int {
 
 // exportCheckMessages 将固定安全分类映射为不含凭据的中文提示。
 var exportCheckMessages = map[string]string{
-	"target_unsupported":            "不支持的导出目标",
-	"format_unsupported":            "不支持的导出格式，仅支持 nodes 或 profile",
-	"auto_requires_nodes":           "自动识别客户端仅支持节点格式（nodes）",
-	"profile_unsupported":           "该目标不支持完整配置（profile）输出",
-	"template_required":             "完整配置输出需要先配置完整模板",
-	"template_not_supported":        "节点格式不支持套用模板",
-	"template_too_large":            "模板超出大小限制",
-	"template_invalid":              "模板内容无效",
-	"template_missing":              "模板文件引用缺失或无效",
-	"duplicate_node_name":           "存在重名节点，无法导出",
-	"node_count_invalid":            "节点数量无效或超出限制",
-	"field_or_protocol_unsupported": "存在无法导出的协议或字段",
-	"resource_unavailable":          "资源内容暂时无法读取",
+	"target_unsupported":               "不支持的导出目标",
+	"format_unsupported":               "不支持的导出格式，仅支持 nodes 或 profile",
+	"auto_requires_nodes":              "自动识别客户端仅支持节点格式（nodes）",
+	"profile_unsupported":              "该目标不支持完整配置（profile）输出",
+	"template_required":                "完整配置输出需要先配置完整模板",
+	"template_not_supported":           "节点格式不支持套用模板",
+	"template_too_large":               "模板超出大小限制",
+	"template_invalid":                 "模板内容无效",
+	"template_missing":                 "模板文件引用缺失或无效",
+	"duplicate_node_name":              "存在重名节点，无法导出",
+	"node_count_invalid":               "节点数量无效或超出限制",
+	"field_or_protocol_unsupported":    "存在无法导出的协议或字段",
+	"unsupported_proxy_not_includable": "该目标无法保留不支持的协议或字段，未生成任何输出",
+	"resource_unavailable":             "资源内容暂时无法读取",
 }
 
 // exportCheckMessage 查询安全分类对应的中文提示，未知分类回落通用文案。
@@ -271,12 +273,20 @@ func classifyExportCheckError(err error) string {
 }
 
 // outputKeyMode 在旧输出键基础上追加格式后缀，保证不同 target/format 缓存隔离。
-func outputKeyMode(r Record, target, format string) string {
+func outputKeyMode(r Record, target, format string, options ...exportOptions) string {
 	base := "managed:v3:" + digest(r.ID+"\x00"+revision(r)+"\x00"+target)
-	if format == exportFormatLegacy {
-		return base
+	if format != exportFormatLegacy {
+		base += ":mode=" + format
 	}
-	return base + ":mode=" + format
+	return base + exportOptionsArgument(options).keySuffix()
+}
+
+// exportOptionsArgument 读取可变参数中的导出选项，省略时保持旧默认键。
+func exportOptionsArgument(options []exportOptions) exportOptions {
+	if len(options) == 0 {
+		return exportOptions{}
+	}
+	return options[0]
 }
 
 // downloadRequestedTarget 按路径目标优先于 platform 与 query target 的旧优先级取值。

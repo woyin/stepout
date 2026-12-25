@@ -543,7 +543,7 @@ func (h *Handler) exportRecordContent(ctx context.Context, kind, name, target st
 	if err != nil {
 		return nil, err
 	}
-	rd, _, err := h.export(ctx, record, target, false)
+	rd, _, err := h.export(ctx, record, target, false, exportFormatLegacy, exportOptions{})
 	if err != nil {
 		return nil, err
 	}

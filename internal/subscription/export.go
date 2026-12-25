@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 type Output struct {
@@ -26,7 +24,8 @@ func Capabilities() map[string]any {
 		"strict":    true, "notes": []string{"未知字段及不支持的协议或传输会使导出失败；已识别的客户端提示按目标格式处理。", "Clash 输出仅包含 proxies，不是完整客户端配置。", "Shadowrocket 使用标准 URI/Base64，仍需真实客户端导入验收。", "Loon 不输出 gRPC/TUIC；Egern 按原版 Sub-Store 的目标字段规则转换客户端提示。"},
 	}
 }
-func Export(nodes []Node, target string) (Output, error) {
+func Export(nodes []Node, target string, options ...ExportOptions) (Output, error) {
+	opts := exportOptionsArgument(options)
 	if len(nodes) == 0 || len(nodes) > MaxNodes {
 		return Output{}, fmt.Errorf("node count must be 1–%d", MaxNodes)
 	}
@@ -54,7 +53,7 @@ func Export(nodes []Node, target string) (Output, error) {
 		seen[name] = true
 	}
 	if target == "clash" {
-		b, err := yaml.Marshal(map[string]any{"proxies": nodes})
+		b, err := marshalProxiesYAML(nodes, opts.PrettyYAML)
 		return Output{b, "application/yaml; charset=utf-8"}, err
 	}
 	lines := []string{}
@@ -83,7 +82,7 @@ func Export(nodes []Node, target string) (Output, error) {
 		}
 	}
 	if target == "egern" {
-		b, err := yaml.Marshal(map[string]any{"proxies": egern})
+		b, err := marshalProxiesYAML(egern, opts.PrettyYAML)
 		return Output{b, "application/yaml; charset=utf-8"}, err
 	}
 	body := strings.Join(lines, "\n") + "\n"
@@ -263,9 +262,7 @@ func validateTransport(n Node) error {
 			return fmt.Errorf("invalid packet-encoding")
 		}
 	}
-	switch text(n["type"]) {
-	case "ss", "trojan", "vmess", "vless", "http", "socks5", "hysteria2", "tuic", "anytls":
-	default:
+	if !SupportedProtocol(text(n["type"])) {
 		return fmt.Errorf("unsupported protocol")
 	}
 	if _, err := servername(n); err != nil {

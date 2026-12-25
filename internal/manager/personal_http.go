@@ -181,7 +181,7 @@ func (h *Handler) personalShare(w http.ResponseWriter, r *http.Request) {
 		h.rejectPersonalShare(w, r)
 		return
 	}
-	rawTarget, format, ok := personalShareQuery(r)
+	rawTarget, format, opts, ok := personalShareQuery(r)
 	if !ok {
 		h.rejectPersonalShareQuery(w, r)
 		return
@@ -195,11 +195,11 @@ func (h *Handler) personalShare(w http.ResponseWriter, r *http.Request) {
 		h.rejectPersonalShare(w, r)
 		return
 	}
-	h.dispatchPersonalShare(w, r, opaque, token, binding, rawTarget, format)
+	h.dispatchPersonalShare(w, r, opaque, token, binding, rawTarget, format, opts)
 }
 
 // dispatchPersonalShare 按绑定资源类别解析最终目标并分发只读导出。
-func (h *Handler) dispatchPersonalShare(w http.ResponseWriter, r *http.Request, opaque, token string, binding PersonalLinkBinding, rawTarget, format string) {
+func (h *Handler) dispatchPersonalShare(w http.ResponseWriter, r *http.Request, opaque, token string, binding PersonalLinkBinding, rawTarget, format string, opts exportOptions) {
 	kind := "subscriptions"
 	if binding.Kind == PersonalLinkKindCol {
 		kind = "collections"
@@ -210,11 +210,11 @@ func (h *Handler) dispatchPersonalShare(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if binding.Kind == PersonalLinkKindSub {
-		h.servePersonalSubscription(w, r, opaque, token, target, resolved)
+		h.servePersonalSubscription(w, r, opaque, token, target, resolved, opts)
 		return
 	}
 	if binding.Kind == PersonalLinkKindCol {
-		h.servePersonalCollection(w, r, opaque, token, target, resolved)
+		h.servePersonalCollection(w, r, opaque, token, target, resolved, opts)
 		return
 	}
 	h.rejectPersonalShare(w, r)
@@ -232,25 +232,26 @@ func personalSharePath(r *http.Request) (string, string, bool) {
 	return parts[0], parts[1], true
 }
 
-// personalShareQuery 严格校验公开个人链接仅接受单值 target 与 nodes 格式。
-func personalShareQuery(r *http.Request) (string, string, bool) {
+// personalShareQuery 严格校验公开个人链接仅接受白名单单值参数与 nodes 格式，
+// 并解析原版三个导出查询选项。
+func personalShareQuery(r *http.Request) (string, string, exportOptions, bool) {
 	if r.URL.RawQuery == "" {
-		return "auto", exportFormatNodes, true
+		return "auto", exportFormatNodes, exportOptions{}, true
 	}
 	values, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return "", "", false
+		return "", "", exportOptions{}, false
 	}
 	for key, list := range values {
 		if !validPersonalShareParam(key, list) {
-			return "", "", false
+			return "", "", exportOptions{}, false
 		}
 	}
 	rawTarget := values.Get("target")
 	if rawTarget == "" {
 		rawTarget = "auto"
 	}
-	return rawTarget, exportFormatNodes, true
+	return rawTarget, exportFormatNodes, parseExportOptions(values), true
 }
 
 // validPersonalShareParam 判断单个查询参数是否在白名单内且为唯一合法值。
@@ -259,7 +260,7 @@ func validPersonalShareParam(key string, list []string) bool {
 		return false
 	}
 	switch key {
-	case "target":
+	case "target", "includeUnsupportedProxy", "prettyYaml", "pretty-yaml", "noFlow":
 		return true
 	case "format":
 		return list[0] == exportFormatNodes
@@ -308,11 +309,11 @@ func (h *Handler) personalCollectionFor(opaque, token string) (groups.Group, boo
 }
 
 // servePersonalSubscription 在真实额度与缓存下复用管理器订阅导出流程。
-func (h *Handler) servePersonalSubscription(w http.ResponseWriter, r *http.Request, opaque, token, target, format string) {
+func (h *Handler) servePersonalSubscription(w http.ResponseWriter, r *http.Request, opaque, token, target, format string, opts exportOptions) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.Timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
-	if h.personalSubscriptionCache(w, r, opaque, token, target, format) {
+	if h.personalSubscriptionCache(w, r, opaque, token, target, format, opts) {
 		return
 	}
 	gated, release, ok := h.acquire(w, r)
@@ -334,7 +335,7 @@ func (h *Handler) servePersonalSubscription(w http.ResponseWriter, r *http.Reque
 		h.rejectPersonalShare(w, r)
 		return
 	}
-	rd, state, err := h.export(gated.Context(), record, target, false, format)
+	rd, state, err := h.export(gated.Context(), record, target, false, format, opts)
 	if err != nil {
 		h.personalExportError(w, err)
 		return
@@ -364,7 +365,7 @@ func (h *Handler) servePersonalSubscription(w http.ResponseWriter, r *http.Reque
 }
 
 // personalSubscriptionCache 在受限读通道尝试返回与管理导出相同的缓存成品。
-func (h *Handler) personalSubscriptionCache(w http.ResponseWriter, r *http.Request, opaque, token, target, format string) bool {
+func (h *Handler) personalSubscriptionCache(w http.ResponseWriter, r *http.Request, opaque, token, target, format string, opts exportOptions) bool {
 	if h.cfg.Cache == nil {
 		return false
 	}
@@ -379,7 +380,7 @@ func (h *Handler) personalSubscriptionCache(w http.ResponseWriter, r *http.Reque
 		h.rejectPersonalShare(w, r)
 		return true
 	}
-	rd, hit := h.cfg.Cache.Get(outputKeyMode(meta.record(), target, format))
+	rd, hit := h.cfg.Cache.Get(outputKeyMode(meta.record(), target, format, opts))
 	if !hit {
 		return false
 	}
@@ -390,7 +391,7 @@ func (h *Handler) personalSubscriptionCache(w http.ResponseWriter, r *http.Reque
 }
 
 // servePersonalCollection 在真实额度下复用管理器组合聚合与渲染流程。
-func (h *Handler) servePersonalCollection(w http.ResponseWriter, r *http.Request, opaque, token, target, format string) {
+func (h *Handler) servePersonalCollection(w http.ResponseWriter, r *http.Request, opaque, token, target, format string, opts exportOptions) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.Timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
@@ -413,7 +414,7 @@ func (h *Handler) servePersonalCollection(w http.ResponseWriter, r *http.Request
 		h.personalExportError(w, err)
 		return
 	}
-	rd, err := h.render(Record{}, nodes, collectionRenderKey(g.Name, target, format), target, format)
+	rd, err := h.renderWith(Record{}, nodes, collectionRenderKey(g.Name, target, format, opts), target, format, opts)
 	if err != nil {
 		h.personalExportError(w, err)
 		return

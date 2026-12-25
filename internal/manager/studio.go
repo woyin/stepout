@@ -150,6 +150,14 @@ func studioPathParts(r *http.Request) ([]string, bool) {
 
 // studioPrecheckRoute 分派工作台专用只读、预检、配置与管理路由，命中时返回 true。
 func (h *Handler) studioPrecheckRoute(w http.ResponseWriter, r *http.Request) bool {
+	if h.studioResourceRoute(w, r) {
+		return true
+	}
+	return h.studioSystemRoute(w, r)
+}
+
+// studioResourceRoute 分派工作台资源与配置类路由，命中时返回 true。
+func (h *Handler) studioResourceRoute(w http.ResponseWriter, r *http.Request) bool {
 	if isNodesPreviewPath(r.URL.Path) {
 		h.subscriptionNodes(w, r)
 		return true
@@ -162,6 +170,19 @@ func (h *Handler) studioPrecheckRoute(w http.ResponseWriter, r *http.Request) bo
 		h.personalLinksStudio(w, r)
 		return true
 	}
+	if r.URL.Path == "/api/v1/clone" {
+		h.resourceCloneStudio(w, r)
+		return true
+	}
+	if r.URL.Path == "/api/v1/config-export" {
+		h.resourceConfigExportStudio(w, r)
+		return true
+	}
+	return false
+}
+
+// studioSystemRoute 分派工作台检查、恢复与系统管理类路由，命中时返回 true。
+func (h *Handler) studioSystemRoute(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path == "/api/v1/config-check" {
 		h.configCheck(w, r)
 		return true

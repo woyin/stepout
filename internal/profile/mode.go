@@ -19,7 +19,13 @@ const (
 
 // WriteMode 按 format 渲染节点：省略 format 时完全沿用旧 Write 语义；nodes 只输出纯节点订阅内容，
 // profile 仅支持可完整渲染的目标；auto 目标需由调用方按 User-Agent 先行解析。
-func WriteMode(w io.Writer, nodes []subscription.Node, target, format, template string) error {
+func WriteMode(w io.Writer, nodes []subscription.Node, target, format, template string, options ...Options) error {
+	opts := optionsArgument(options)
+	return rejectUnsupportedProxy(writeMode(w, nodes, target, format, template, opts), nodes, opts)
+}
+
+// writeMode 按格式与排版选项渲染，错误交由调用层按选项归类。
+func writeMode(w io.Writer, nodes []subscription.Node, target, format, template string, opts Options) error {
 	if w == nil {
 		return errors.New("writer is nil")
 	}
@@ -30,15 +36,15 @@ func WriteMode(w io.Writer, nodes []subscription.Node, target, format, template 
 	normTarget := resolveModeTarget(target)
 	if normFormat == "" {
 		if isExtraNodeTarget(normTarget) {
-			return writeNodesMode(w, nodes, normTarget, template)
+			return writeNodesMode(w, nodes, normTarget, template, opts)
 		}
-		return Write(w, nodes, target, template)
+		return writeProfile(w, nodes, target, template, opts)
 	}
 	switch normFormat {
 	case FormatNodes:
-		return writeNodesMode(w, nodes, normTarget, template)
+		return writeNodesMode(w, nodes, normTarget, template, opts)
 	case FormatProfile:
-		return writeProfileMode(w, nodes, normTarget, template)
+		return writeProfileMode(w, nodes, normTarget, template, opts)
 	default:
 		return fmt.Errorf("unsupported format %q; expected nodes or profile", normFormat)
 	}
@@ -54,7 +60,7 @@ func resolveModeTarget(target string) string {
 }
 
 // writeNodesMode 输出纯节点订阅内容：Surge 为外部代理列表行，Loon 为仅 [Proxy] 段落，Clash 系列为 proxies YAML。
-func writeNodesMode(w io.Writer, nodes []subscription.Node, target, template string) error {
+func writeNodesMode(w io.Writer, nodes []subscription.Node, target, template string, opts Options) error {
 	if strings.TrimSpace(template) != "" {
 		return errors.New("template is not supported in nodes mode")
 	}
@@ -62,17 +68,17 @@ func writeNodesMode(w io.Writer, nodes []subscription.Node, target, template str
 		return err
 	}
 	if isExtraNodeTarget(target) {
-		return writeExtraNodeTarget(w, nodes, target)
+		return writeExtraNodeTarget(w, nodes, target, opts)
 	}
 	switch target {
 	case "clash", "mihomo", "stash":
-		return writeClash(w, nodes, "")
+		return writeClash(w, nodes, "", opts)
 	case "surge":
 		return streamSurgeProxies(w, nodes)
 	case "base64":
 		return writeBase64(w, nodes)
 	case "loon", "egern", "uri", "shadowrocket":
-		return writeOther(w, nodes, target)
+		return writeOther(w, nodes, target, opts)
 	default:
 		return fmt.Errorf("unknown target %q", target)
 	}
@@ -90,21 +96,21 @@ func isExtraNodeTarget(target string) bool {
 }
 
 // writeExtraNodeTarget 将新增纯节点目标委托给 subscription 专用渲染器，不输出完整配置段落。
-func writeExtraNodeTarget(w io.Writer, nodes []subscription.Node, target string) error {
+func writeExtraNodeTarget(w io.Writer, nodes []subscription.Node, target string, opts Options) error {
 	switch target {
 	case "json":
 		return subscription.WriteJSONNodes(w, nodes)
 	case "singbox":
 		return subscription.WriteSingBoxNodes(w, nodes)
 	case "surfboard", "quantumultx", "surgemac", "v2ray":
-		return subscription.WriteExtraNodes(w, nodes, target)
+		return subscription.WriteExtraNodes(w, nodes, target, subscription.ExportOptions{IncludeUnsupportedProxy: opts.IncludeUnsupportedProxy})
 	default:
 		return fmt.Errorf("unknown target %q", target)
 	}
 }
 
 // writeProfileMode 仅在存在真实完整配置渲染器时输出 profile，其余目标明确拒绝而不伪装降级。
-func writeProfileMode(w io.Writer, nodes []subscription.Node, target, template string) error {
+func writeProfileMode(w io.Writer, nodes []subscription.Node, target, template string, opts Options) error {
 	switch target {
 	case "surge":
 		return writeSurge(w, nodes, template)
@@ -112,7 +118,7 @@ func writeProfileMode(w io.Writer, nodes []subscription.Node, target, template s
 		if err := checkClashProfileTemplate(template); err != nil {
 			return err
 		}
-		return writeClash(w, nodes, template)
+		return writeClash(w, nodes, template, opts)
 	default:
 		return fmt.Errorf("target %q has no full-profile renderer; use format=nodes", target)
 	}
@@ -164,8 +170,8 @@ func clashTemplateRoot(template string) (*yaml.Node, error) {
 }
 
 // CheckMode 以空写入器流式复用 WriteMode 校验输出，仅返回不含凭据与节点名的安全分类提示。
-func CheckMode(nodes []subscription.Node, target, format, template string) error {
-	err := WriteMode(io.Discard, nodes, target, format, template)
+func CheckMode(nodes []subscription.Node, target, format, template string, options ...Options) error {
+	err := WriteMode(io.Discard, nodes, target, format, template, options...)
 	if err == nil {
 		return nil
 	}
@@ -194,13 +200,21 @@ var modeErrorRules = []modeErrorRule{
 
 // classifyModeError 将渲染错误映射为固定安全分类，不回显任何原始错误文本。
 func classifyModeError(err error) string {
+	return "render check failed: " + modeErrorCode(err)
+}
+
+// modeErrorCode 提取不含凭据的固定安全分类码，供选项归类与检查响应共用。
+func modeErrorCode(err error) string {
+	if errors.Is(err, ErrUnsupportedProxyNotIncludable) {
+		return "unsupported_proxy_not_includable"
+	}
 	message := strings.ToLower(err.Error())
 	for _, rule := range modeErrorRules {
 		if containsAny(message, rule.needles) {
-			return "render check failed: " + rule.category
+			return rule.category
 		}
 	}
-	return "render check failed: render_invalid"
+	return "render_invalid"
 }
 
 // containsAny 判断文本是否包含任意关键词。

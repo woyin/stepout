@@ -120,7 +120,7 @@ func (h *Handler) gistPublish(w http.ResponseWriter, r *http.Request, token stri
 		h.storeError(w, err)
 		return
 	}
-	rd, _, err := h.export(gated.Context(), rec, target, false)
+	rd, _, err := h.export(gated.Context(), rec, target, false, exportFormatLegacy, exportOptions{})
 	if err != nil {
 		h.exportError(w, err)
 		return

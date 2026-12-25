@@ -17,29 +17,35 @@ const writeChunkBytes = 32 << 10
 
 // Write 将节点按目标格式流式写出；clash/mihomo/stash 支持可选的 Mihomo 模板替换 proxies，
 // surge 生成含 [Proxy] 的完整配置，其余目标直接委托给 subscription.Export。
-func Write(w io.Writer, nodes []subscription.Node, target, template string) error {
+func Write(w io.Writer, nodes []subscription.Node, target, template string, options ...Options) error {
+	opts := optionsArgument(options)
+	return rejectUnsupportedProxy(writeProfile(w, nodes, target, template, opts), nodes, opts)
+}
+
+// writeProfile 按排版选项渲染完整配置目标，错误交由调用层按选项归类。
+func writeProfile(w io.Writer, nodes []subscription.Node, target, template string, opts Options) error {
 	if w == nil {
 		return errors.New("writer is nil")
 	}
 	normalized := strings.ToLower(strings.TrimSpace(target))
 	if isExtraNodeTarget(normalized) {
-		return writeExtraNodeTarget(w, nodes, normalized)
+		return writeExtraNodeTarget(w, nodes, normalized, opts)
 	}
 	switch normalized {
 	case "", "clash", "mihomo", "stash":
-		return writeClash(w, nodes, template)
+		return writeClash(w, nodes, template, opts)
 	case "surge":
 		return writeSurge(w, nodes, template)
 	case "base64":
 		return writeBase64(w, nodes)
 	default:
-		return writeOther(w, nodes, target)
+		return writeOther(w, nodes, target, opts)
 	}
 }
 
 // writeOther 将其余目标交给 subscription.Export 并完整写出结果。
-func writeOther(w io.Writer, nodes []subscription.Node, target string) error {
-	out, err := subscription.Export(nodes, target)
+func writeOther(w io.Writer, nodes []subscription.Node, target string, opts Options) error {
+	out, err := subscription.Export(nodes, target, subscription.ExportOptions{PrettyYAML: opts.PrettyYAML})
 	if err != nil {
 		return err
 	}
@@ -47,7 +53,7 @@ func writeOther(w io.Writer, nodes []subscription.Node, target string) error {
 }
 
 // writeClash 检查重名后按节点流式生成 Clash YAML，并可用模板替换 proxies 段落。
-func writeClash(w io.Writer, nodes []subscription.Node, template string) error {
+func writeClash(w io.Writer, nodes []subscription.Node, template string, opts Options) error {
 	if err := checkDuplicateNames(nodes); err != nil {
 		return err
 	}
@@ -61,7 +67,7 @@ func writeClash(w io.Writer, nodes []subscription.Node, template string) error {
 	if err := writeText(w, clashProxiesHeader); err != nil {
 		return err
 	}
-	if err := streamClashProxies(w, nodes); err != nil {
+	if err := streamClashProxies(w, nodes, opts); err != nil {
 		return err
 	}
 	return writeText(w, suffix)
@@ -240,9 +246,9 @@ func checkDuplicateNames(nodes []subscription.Node) error {
 }
 
 // streamClashProxies 逐个节点调用 subscription.Export 并流式写入 proxies 列表项。
-func streamClashProxies(w io.Writer, nodes []subscription.Node) error {
+func streamClashProxies(w io.Writer, nodes []subscription.Node, opts Options) error {
 	for index, node := range nodes {
-		item, err := exportClashNode(node)
+		item, err := exportClashNode(node, opts)
 		if err != nil {
 			return fmt.Errorf("node %d (%s): %w", index+1, clashNodeLabel(node), err)
 		}
@@ -254,8 +260,8 @@ func streamClashProxies(w io.Writer, nodes []subscription.Node) error {
 }
 
 // exportClashNode 调用单节点 Clash 导出并剥离 proxies 头，返回可直接拼接的列表项。
-func exportClashNode(node subscription.Node) ([]byte, error) {
-	out, err := subscription.Export([]subscription.Node{node}, "clash")
+func exportClashNode(node subscription.Node, opts Options) ([]byte, error) {
+	out, err := subscription.Export([]subscription.Node{node}, "clash", subscription.ExportOptions{PrettyYAML: opts.PrettyYAML})
 	if err != nil {
 		return nil, err
 	}

@@ -34,19 +34,25 @@ func (h *Handler) resolveTemplateForMode(r Record, target, format string) (strin
 
 // render 先完整写入计费的临时文件，按目标与可选格式复用真实渲染器；省略格式保持旧语义。
 func (h *Handler) render(r Record, nodes []subscription.Node, key, target string, formats ...string) (types.ResponseData, error) {
-	format := exportFormatArgument(formats)
+	return h.renderWith(r, nodes, key, target, exportFormatArgument(formats), exportOptions{})
+}
+
+// renderWith 按导出选项渲染：noFlow 跳过流量头，其余选项透传给渲染层。
+func (h *Handler) renderWith(r Record, nodes []subscription.Node, key, target, format string, opts exportOptions) (types.ResponseData, error) {
 	template, err := h.resolveTemplateForMode(r, target, format)
 	if err != nil {
 		return types.ResponseData{}, err
 	}
 	headers := map[string]string{"Content-Type": exportContentType(target)}
-	if v := h.cachedFlow(r.Spec); v != "" {
-		headers["Subscription-Userinfo"] = v
+	if !opts.NoFlow {
+		if v := h.cachedFlow(r.Spec); v != "" {
+			headers["Subscription-Userinfo"] = v
+		}
 	}
 	out := types.ResponseData{Status: 200, Headers: headers}
 	if h.cfg.Cache == nil {
 		var buf bytes.Buffer
-		err := profile.WriteMode(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, format, template)
+		err := profile.WriteMode(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, format, template, opts.profileOptions())
 		out.Body = buf.String()
 		return out, err
 	}
@@ -59,7 +65,7 @@ func (h *Handler) render(r Record, nodes []subscription.Node, key, target string
 		ws.Close()
 		return out, err
 	}
-	if err = profile.WriteMode(f, nodes, target, format, template); err != nil {
+	if err = profile.WriteMode(f, nodes, target, format, template, opts.profileOptions()); err != nil {
 		f.Close()
 		ws.Close()
 		return out, err
@@ -107,6 +113,10 @@ func (h *Handler) flowRequest(w http.ResponseWriter, r *http.Request, name strin
 	rec, err := h.store.subStoreGet("subscriptions", name)
 	if err != nil {
 		h.subStoreFailure(w, err)
+		return
+	}
+	if parseExportOptions(r.URL.Query()).NoFlow {
+		h.subStoreError(w, http.StatusBadRequest, "NO_FLOW_INFO", "RequestInvalidError", "no flow requested")
 		return
 	}
 	s := rec.Spec

@@ -174,7 +174,7 @@ func TestOptimisticWritesAndOldJobCannotPublish(t *testing.T) {
 	if w.Code != 409 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if _, err = h.produce(context.Background(), old, outputKey(old, "text"), "text"); !errors.Is(err, ErrConflict) {
+	if _, err = h.produce(context.Background(), old, outputKey(old, "text"), "text", exportFormatLegacy, exportOptions{}); !errors.Is(err, ErrConflict) {
 		t.Fatal("outdated job published", err)
 	}
 	current, _ := h.store.Get("files", id)
@@ -400,7 +400,7 @@ func TestForceJoiningOrdinaryMissMustRevalidateSource(t *testing.T) {
 	h.store.mu.Lock()
 	results := make(chan error, 2)
 	go func() {
-		rd, _, err := h.export(context.Background(), record, "egern", false)
+		rd, _, err := h.export(context.Background(), record, "egern", false, exportFormatLegacy, exportOptions{})
 		closeBody(rd)
 		results <- err
 	}()
@@ -419,7 +419,7 @@ func TestForceJoiningOrdinaryMissMustRevalidateSource(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	go func() {
-		rd, _, err := h.export(context.Background(), record, "egern", true)
+		rd, _, err := h.export(context.Background(), record, "egern", true, exportFormatLegacy, exportOptions{})
 		closeBody(rd)
 		results <- err
 	}()

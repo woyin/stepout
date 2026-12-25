@@ -1277,6 +1277,7 @@
     if (state.client || el('clientDialog').open) {
       closeClientDialog();
     }
+    closeAllCardLayers();
     if (state.share || el('shareDialog').open) {
       closeShareDialog();
     }
@@ -1569,6 +1570,344 @@
     });
   }
 
+  // iconSVG 创建同源本地 SVG sprite 图标，使用 createElementNS 与 /studio/icons.svg#ID，兼容严格 CSP。
+  function iconSVG(name, className) {
+    var ns = 'http' + '://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'icon' + (className ? ' ' + className : ''));
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    var use = document.createElementNS(ns, 'use');
+    use.setAttribute('href', '/studio/icons.svg#' + name);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  // iconButton 生成纯图标按钮，aria-label 与 title 提供可访问名称。
+  function iconButton(iconName, label, className, handler) {
+    var node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'icon-btn' + (className ? ' ' + className : '');
+    node.setAttribute('aria-label', label);
+    node.title = label;
+    node.appendChild(iconSVG(iconName));
+    if (handler) {
+      node.addEventListener('click', handler);
+    }
+    return node;
+  }
+
+  // cardIconName 返回卡片左侧资源图标 ID：订阅用品牌标，组合用组合标，文件用文件标。
+  function cardIconName(kind) {
+    if (kind === 'collection') {
+      return 'collection';
+    }
+    return kind === 'files' ? 'file' : 'brand';
+  }
+
+  // cardSubtitle 生成卡片单行来源副标题，替代旧的 ID/更新时间元信息。
+  function cardSubtitle(kind, item) {
+    var parts = [];
+    if (kind === 'subscriptions') {
+      parts.push(item && item.source === 'remote' ? '远程订阅' : '本地订阅');
+      if (item && item.shared) {
+        parts.push('已分享');
+      }
+      if (item && item.spec && item.spec.refresh && item.spec.refresh.enabled) {
+        parts.push('定时刷新');
+      }
+    } else if (kind === 'collection') {
+      var subs = item && Array.isArray(item.subscriptions) ? item.subscriptions : [];
+      parts.push(subs.length + ' 个订阅');
+      if (item && item.shared) {
+        parts.push('已分享');
+      }
+    } else {
+      parts.push(item && item.source === 'remote' ? '远程文件' : '本地文件');
+      if (item && item.shared) {
+        parts.push('已分享');
+      }
+    }
+    return parts.join(' · ');
+  }
+
+  // buildCardFrame 构造紧凑卡片骨架：左标 + 粗体名 + 来源副标题 + 右侧图标，并挂载两层操作容器。
+  function buildCardFrame(kind, item, context, editHandler, interactive) {
+    var card = make('article', 'resource-card compact-card');
+    card.setAttribute('data-kind', kind);
+    var row = make('div', 'card-row');
+    var main = make('div', 'card-main');
+    var iconWrap = make('span', 'card-icon');
+    iconWrap.appendChild(iconSVG(cardIconName(kind)));
+    main.appendChild(iconWrap);
+    var text = make('span', 'card-text');
+    var titleNode = make('strong', 'card-title', (item && item.name) || '未命名资源');
+    titleNode.title = (item && item.name) || '未命名资源';
+    text.appendChild(titleNode);
+    text.appendChild(make('span', 'card-subtitle', cardSubtitle(kind, item)));
+    main.appendChild(text);
+    row.appendChild(interactive === false ? main : bindCardMain(main, context));
+    var tools = make('div', 'card-tools');
+    var moreBtn = iconButton('more', '更多操作', 'card-more-toggle');
+    var editBtn = iconButton('edit', '编辑', 'card-edit-toggle', editHandler);
+    var expandBtn = iconButton('expand', '展开快捷操作', 'card-expand-toggle');
+    tools.appendChild(moreBtn);
+    tools.appendChild(editBtn);
+    tools.appendChild(expandBtn);
+    row.appendChild(tools);
+    var layer2Collapse = iconButton('collapse', '收起快捷操作', 'card-layer2-collapse');
+    layer2Collapse.hidden = true;
+    row.appendChild(layer2Collapse);
+    card.appendChild(row);
+    var layer1 = make('div', 'card-layer card-layer1 card-more');
+    layer1.hidden = true;
+    card.appendChild(layer1);
+    var layer2 = make('div', 'card-layer card-layer2');
+    layer2.hidden = true;
+    row.appendChild(layer2);
+    bindCardLayers(row, layer1, layer2, moreBtn, expandBtn);
+    return { card: card, layer1: layer1, layer2: layer2 };
+  }
+
+  // setLayer2Open 原位水平展开或收起第二层圆形操作，卡片高度不变且主内容向左退场。
+  function setLayer2Open(card, layer1, layer2, moreBtn, expandBtn, collapseBtn, open) {
+    layer2.hidden = !open;
+    expandBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (collapseBtn) {
+      collapseBtn.hidden = !open;
+    }
+    if (card && card.classList) {
+      card.classList.toggle('is-revealed', open);
+    }
+    if (open) {
+      layer1.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  // bindCardLayers 绑定第一层/第二层切换与触控横滑；层内容为文档流内展开，不使用绝对定位浮层。
+  function bindCardLayers(row, layer1, layer2, moreBtn, expandBtn) {
+    var card = row.parentNode;
+    var collapseBtn = row.querySelector('.card-layer2-collapse');
+    function toggleLayer2() {
+      setLayer2Open(card, layer1, layer2, moreBtn, expandBtn, collapseBtn, layer2.hidden);
+    }
+    moreBtn.addEventListener('click', function () {
+      layer1.hidden = !layer1.hidden;
+      moreBtn.setAttribute('aria-expanded', layer1.hidden ? 'false' : 'true');
+    });
+    expandBtn.addEventListener('click', toggleLayer2);
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', function () {
+        setLayer2Open(card, layer1, layer2, moreBtn, expandBtn, collapseBtn, false);
+      });
+    }
+    var startX = 0;
+    var startY = 0;
+    var tracking = false;
+    row.addEventListener('touchstart', function (event) {
+      var touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) {
+        return;
+      }
+      startX = touch.clientX;
+      startY = touch.clientY;
+      tracking = true;
+    }, { passive: true });
+    row.addEventListener('touchend', function (event) {
+      if (!tracking) {
+        return;
+      }
+      tracking = false;
+      var touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) {
+        return;
+      }
+      var dx = touch.clientX - startX;
+      var dy = touch.clientY - startY;
+      if (Math.abs(dx) > 40 && Math.abs(dy) < 30) {
+        toggleLayer2();
+      }
+    }, { passive: true });
+  }
+
+  // closeAllCardLayers 收起全部卡片操作层，供 Esc 与切换视图时清理。
+  function closeAllCardLayers() {
+    var layers = document.querySelectorAll('.card-layer');
+    for (var i = 0; i < layers.length; i += 1) {
+      layers[i].hidden = true;
+    }
+    var toggles = document.querySelectorAll('.card-more-toggle, .card-expand-toggle');
+    for (var j = 0; j < toggles.length; j += 1) {
+      toggles[j].setAttribute('aria-expanded', 'false');
+    }
+    var revealed = document.querySelectorAll('.resource-card.is-revealed');
+    for (var k = 0; k < revealed.length; k += 1) {
+      revealed[k].classList.remove('is-revealed');
+    }
+    var collapses = document.querySelectorAll('.card-layer2-collapse');
+    for (var m = 0; m < collapses.length; m += 1) {
+      collapses[m].hidden = true;
+    }
+  }
+
+  // fillCardLayer1 填充第一层行内图标操作（含收起），保持原有全部能力入口。
+  function fillCardLayer1(frame, moreBtn, defs) {
+    frame.layer1.appendChild(iconButton('collapse', '收起', 'card-collapse-btn', function () {
+      frame.layer1.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }));
+    for (var i = 0; i < defs.length; i += 1) {
+      frame.layer1.appendChild(iconButton(defs[i][0], defs[i][1], 'card-layer-btn', defs[i][2]));
+    }
+  }
+
+  // fillCardLayer2 填充第二层圆形操作：蓝=克隆副本、绿=导出配置 JSON、红=删除。
+  function fillCardLayer2(frame, context, deleteHandler) {
+    var cloneBtn = iconButton('clone', '克隆副本', 'card-act clone', function () { cloneResource(context); });
+    var exportBtn = iconButton('export', '导出配置 JSON', 'card-act export', function () { downloadConfigExport(context); });
+    var trashBtn = iconButton('trash', '删除', 'card-act trash', deleteHandler);
+    frame.layer2.appendChild(cloneBtn);
+    frame.layer2.appendChild(exportBtn);
+    frame.layer2.appendChild(trashBtn);
+  }
+
+  // clonePayload 按克隆接口契约构造 {type, resource}，订阅/文件用 ID，组合用名称。
+  function clonePayload(context) {
+    if (!context) {
+      return null;
+    }
+    if (context.kind === 'subscriptions' && context.id) {
+      return { type: 'sub', resource: context.id };
+    }
+    if (context.kind === 'collection' && context.name) {
+      return { type: 'col', resource: context.name };
+    }
+    if (context.kind === 'files' && context.id) {
+      return { type: 'file', resource: context.id };
+    }
+    return null;
+  }
+
+  // cloneItemsFor 返回对应资源类型的当前列表，用于生成不冲突的新名称。
+  function cloneItemsFor(kind) {
+    if (kind === 'subscriptions') {
+      return state.items.subscriptions;
+    }
+    if (kind === 'collection') {
+      return state.items.collections;
+    }
+    return state.items.files;
+  }
+
+  // uniqueCloneName 生成不重名的新资源名称，避免覆盖既有资源。
+  function uniqueCloneName(kind, base) {
+    var items = cloneItemsFor(kind) || [];
+    var used = {};
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i] && items[i].name) {
+        used[items[i].name] = true;
+      }
+    }
+    var clean = String(base || '资源').trim() || '资源';
+    var candidate = clean + ' 副本';
+    var index = 2;
+    while (used[candidate]) {
+      candidate = clean + ' 副本 ' + index;
+      index += 1;
+    }
+    return candidate;
+  }
+
+  // cloneResource 调用 POST /api/v1/clone 创建副本并刷新对应列表。
+  async function cloneResource(context) {
+    var payload = clonePayload(context);
+    if (!payload) {
+      showToast('当前资源不支持克隆', 'error');
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var name = uniqueCloneName(context.kind, context.name || context.id);
+    try {
+      await request('/clone', { method: 'POST', body: { type: payload.type, resource: payload.resource, name: name } });
+      if (epoch !== state.sessionEpoch) {
+        return false;
+      }
+      showToast('已克隆为 ' + name, 'success');
+      if (context.kind === 'subscriptions') {
+        loadSubscriptions(false);
+      } else if (context.kind === 'collection') {
+        loadCollections(false);
+      } else {
+        loadFiles(false);
+      }
+      return true;
+    } catch (error) {
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return false;
+      }
+      showToast(describeError(error), 'error');
+      return false;
+    }
+  }
+
+  // safeConfigFilename 清理资源名生成安全的配置 JSON 下载文件名。
+  function safeConfigFilename(name) {
+    var cleaned = String(name || '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    cleaned = cleaned.replace(/^\.+|\.+$/g, '');
+    if (cleaned.length > 64) {
+      cleaned = cleaned.slice(0, 64);
+    }
+    if (!cleaned) {
+      cleaned = 'stepout-config';
+    }
+    return cleaned + '.json';
+  }
+
+  // triggerBlobDownload 以安全文件名触发浏览器下载并回收对象 URL。
+  function triggerBlobDownload(blob, filename) {
+    var objectURL = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = objectURL;
+    link.download = filename;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function () {
+      URL.revokeObjectURL(objectURL);
+    }, 1000);
+  }
+
+  // downloadConfigExport 调用 GET /api/v1/config-export 下载单资源配置 JSON，不携带凭据与历史。
+  async function downloadConfigExport(context) {
+    var payload = clonePayload(context);
+    if (!payload) {
+      showToast('当前资源不支持导出配置', 'error');
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var url = API_BASE + '/config-export?type=' + encodeURIComponent(payload.type) + '&resource=' + encodeURIComponent(payload.resource);
+    try {
+      var blob = await requestURL(url, { blob: true });
+      if (epoch !== state.sessionEpoch) {
+        return false;
+      }
+      var filename = safeConfigFilename(context.name || context.id);
+      triggerBlobDownload(blob, filename);
+      showToast('已开始下载 ' + filename, 'success');
+      return true;
+    } catch (error) {
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return false;
+      }
+      showToast(describeError(error), 'error');
+      return false;
+    }
+  }
+
   function renderSubscriptions() {
     var list = el('subList');
     var empty = el('subEmpty');
@@ -1599,47 +1938,19 @@
 
   function createSubscriptionCard(item) {
     var context = { kind: 'subscriptions', id: item.id, name: item.name || item.id, shared: !!item.shared };
-    var card = make('article', 'resource-card');
-    var main = make('div', 'card-main');
-    var head = make('div', 'card-head');
-    var titleWrap = make('div');
-    titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名订阅'));
-    var badges = make('div', 'card-badges');
-    badges.appendChild(sourceBadge(item));
-    if (item.shared) {
-      badges.appendChild(make('span', 'badge shared', '已分享'));
-    }
-    if (item.spec && item.spec.refresh && item.spec.refresh.enabled) {
-      badges.appendChild(make('span', 'badge', '定时刷新'));
-    }
-    titleWrap.appendChild(badges);
-    head.appendChild(titleWrap);
-    main.appendChild(head);
-
-    var meta = make('dl', 'card-meta');
-    meta.appendChild(metaRow('ID', item.id, item.id));
-    meta.appendChild(metaRow('更新', formatTime(item.updatedAt)));
-    if (item.spec && item.spec.source === 'remote' && Array.isArray(item.spec.urls)) {
-      meta.appendChild(metaRow('链接', item.spec.urls.length + ' 个'));
-    }
-    main.appendChild(meta);
-    card.appendChild(bindCardMain(main, context));
-
-    var actions = make('div', 'card-actions');
-    actions.appendChild(button('复制通用链接', 'primary', function () { copyGenericLink(context); }));
-    actions.appendChild(button('编辑', 'ghost', function () { openEditor('subscriptions', item); }));
-    actions.appendChild(button('刷新', 'ghost', function () { refreshResource('subscriptions', item); }));
-    actions.appendChild(buildMoreMenu([
-      ['高级导出', 'ghost', function () { openExport(context); }],
-      ['预览', 'ghost', function () { openPreview(context); }],
-      ['节点', 'ghost', function () { openNodes(item); }],
-      ['历史', 'ghost', function () { openVersions('subscriptions', item); }],
-      ['流量', 'ghost', function () { openFlow(item); }],
-      ['专属分享授权', 'ghost', function () { openShare(context); }],
-      ['删除', 'danger', function () { confirmDeleteResource('subscriptions', item); }]
-    ]));
-    card.appendChild(actions);
-    return card;
+    var frame = buildCardFrame('subscriptions', item, context, function () { openEditor('subscriptions', item); }, true);
+    fillCardLayer1(frame, frame.card.querySelector('.card-more-toggle'), [
+      ['share', '专属分享授权', function () { openShare(context); }],
+      ['copy', '复制通用链接', function () { copyGenericLink(context); }],
+      ['refresh', '刷新', function () { refreshResource('subscriptions', item); }],
+      ['eye', '预览', function () { openPreview(context); }],
+      ['nodes', '节点', function () { openNodes(item); }],
+      ['history', '历史版本', function () { openVersions('subscriptions', item); }],
+      ['flow', '流量查询', function () { openFlow(item); }],
+      ['download', '高级导出', function () { openExport(context); }]
+    ]);
+    fillCardLayer2(frame, context, function () { confirmDeleteResource('subscriptions', item); });
+    return frame.card;
   }
 
   function renderFiles() {
@@ -1671,32 +1982,15 @@
   }
 
   function createFileCard(item) {
-    var card = make('article', 'resource-card');
-    var head = make('div', 'card-head');
-    var titleWrap = make('div');
-    titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名文件'));
-    var badges = make('div', 'card-badges');
-    badges.appendChild(sourceBadge(item));
-    if (item.shared) {
-      badges.appendChild(make('span', 'badge shared', '已分享'));
-    }
-    titleWrap.appendChild(badges);
-    head.appendChild(titleWrap);
-    card.appendChild(head);
-
-    var meta = make('dl', 'card-meta');
-    meta.appendChild(metaRow('ID', item.id, item.id));
-    meta.appendChild(metaRow('更新', formatTime(item.updatedAt)));
-    card.appendChild(meta);
-
-    var actions = make('div', 'card-actions');
-    actions.appendChild(button('编辑', 'ghost', function () { openEditor('files', item); }));
-    actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'files', id: item.id, name: item.name || item.id }); }));
-    actions.appendChild(button('历史', 'ghost', function () { openVersions('files', item); }));
-    actions.appendChild(button('分享', 'ghost', function () { openShare({ kind: 'files', id: item.id, name: item.name || item.id, shared: !!item.shared }); }));
-    actions.appendChild(button('删除', 'danger', function () { confirmDeleteResource('files', item); }));
-    card.appendChild(actions);
-    return card;
+    var context = { kind: 'files', id: item.id, name: item.name || item.id, shared: !!item.shared };
+    var frame = buildCardFrame('files', item, context, function () { openEditor('files', item); }, false);
+    fillCardLayer1(frame, frame.card.querySelector('.card-more-toggle'), [
+      ['share', '分享', function () { openShare(context); }],
+      ['eye', '预览', function () { openPreview(context); }],
+      ['history', '历史版本', function () { openVersions('files', item); }]
+    ]);
+    fillCardLayer2(frame, context, function () { confirmDeleteResource('files', item); });
+    return frame.card;
   }
 
   async function loadSubscriptions(silent) {
@@ -2052,54 +2346,15 @@
 
   function createCollectionCard(item) {
     var context = { kind: 'collection', name: item.name, title: item.name, shared: false };
-    var card = make('article', 'resource-card');
-    var main = make('div', 'card-main');
-    var head = make('div', 'card-head');
-    var titleWrap = make('div');
-    titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名组合'));
-    var badges = make('div', 'card-badges');
-    var subs = Array.isArray(item.subscriptions) ? item.subscriptions : [];
-    badges.appendChild(make('span', 'badge local', subs.length + ' 个订阅'));
-    var processing = item.processing && typeof item.processing === 'object' ? item.processing : {};
-    if (processing.include) {
-      badges.appendChild(make('span', 'badge', 'include'));
-    }
-    if (processing.exclude) {
-      badges.appendChild(make('span', 'badge', 'exclude'));
-    }
-    if (Array.isArray(processing.rename) && processing.rename.length) {
-      badges.appendChild(make('span', 'badge', 'rename'));
-    }
-    if (processing.deduplicate) {
-      badges.appendChild(make('span', 'badge', 'deduplicate'));
-    }
-    if (processing.sort) {
-      badges.appendChild(make('span', 'badge', 'sort'));
-    }
-    if (item.script) {
-      badges.appendChild(make('span', 'badge shared', '脚本'));
-    }
-    titleWrap.appendChild(badges);
-    head.appendChild(titleWrap);
-    main.appendChild(head);
-
-    var meta = make('dl', 'card-meta');
-    meta.appendChild(metaRow('名称', item.name, item.name));
-    meta.appendChild(metaRow('来源订阅', subs.length ? subs.join('、') : '未选择'));
-    main.appendChild(meta);
-    card.appendChild(bindCardMain(main, context));
-
-    var actions = make('div', 'card-actions');
-    actions.appendChild(button('复制通用链接', 'primary', function () { copyGenericLink(context); }));
-    actions.appendChild(button('编辑', 'ghost', function () { openCollectionEditor(item); }));
-    actions.appendChild(buildMoreMenu([
-      ['多目标预览', 'primary', function () { openPreview(context); }],
-      ['高级导出', 'ghost', function () { openExport(context); }],
-      ['专属分享授权', 'ghost', function () { openShare(context); }],
-      ['删除', 'danger', function () { confirmDeleteCollection(item); }]
-    ]));
-    card.appendChild(actions);
-    return card;
+    var frame = buildCardFrame('collection', item, context, function () { openCollectionEditor(item); }, true);
+    fillCardLayer1(frame, frame.card.querySelector('.card-more-toggle'), [
+      ['share', '专属分享授权', function () { openShare(context); }],
+      ['copy', '复制通用链接', function () { copyGenericLink(context); }],
+      ['eye', '多目标预览', function () { openPreview(context); }],
+      ['download', '高级导出', function () { openExport(context); }]
+    ]);
+    fillCardLayer2(frame, context, function () { confirmDeleteCollection(item); });
+    return frame.card;
   }
 
   async function loadTokens(silent) {
@@ -3828,6 +4083,84 @@
     }
   }
 
+  // clientOptionExtras 按固定顺序收集客户端弹窗参数开关：includeUnsupportedProxy、prettyYaml、noFlow，默认全部省略。
+  function clientOptionExtras() {
+    var parts = [];
+    if (el('clientOptUnsupported') && el('clientOptUnsupported').checked) {
+      parts.push('includeUnsupportedProxy=true');
+    }
+    if (el('clientOptPretty') && el('clientOptPretty').checked) {
+      parts.push('prettyYaml=true');
+    }
+    if (el('clientOptNoFlow') && el('clientOptNoFlow').checked) {
+      parts.push('noFlow=true');
+    }
+    return parts;
+  }
+
+  // appendQuery 在已有相对路径上按序追加查询参数，不改变原路径与既有查询。
+  function appendQuery(path, parts) {
+    if (!parts || !parts.length) {
+      return path;
+    }
+    return path + (path.indexOf('?') === -1 ? '?' : '&') + parts.join('&');
+  }
+
+  // clientLinkURL 在个人链接基础上按开关追加参数，供复制与二维码共用。
+  function clientLinkURL(path, target) {
+    var relative = personalLinkURL(path, target);
+    if (!relative) {
+      return '';
+    }
+    return appendQuery(relative, clientOptionExtras());
+  }
+
+  // clientWebPreviewEnabled 读取「在网页中预览」开关，默认开启。
+  function clientWebPreviewEnabled() {
+    var box = el('clientOptWebPreview');
+    return !box || box.checked !== false;
+  }
+
+  // resetClientOptions 每次打开弹窗恢复默认：仅「在网页中预览」开启，其余三个参数开关关闭。
+  function resetClientOptions() {
+    var ids = ['clientOptUnsupported', 'clientOptPretty', 'clientOptNoFlow'];
+    for (var i = 0; i < ids.length; i += 1) {
+      var box = el(ids[i]);
+      if (box) {
+        box.checked = false;
+      }
+    }
+    var web = el('clientOptWebPreview');
+    if (web) {
+      web.checked = true;
+    }
+    var hint = el('clientHint');
+    if (hint) {
+      hint.open = false;
+    }
+  }
+
+  // setClientMode 切换行右侧为复制链接或二维码模式，并清理上一模式的二维码与兜底输入。
+  function setClientMode(mode) {
+    if (!state.client) {
+      return;
+    }
+    state.client.mode = mode === 'qr' ? 'qr' : 'link';
+    hideClientFallback();
+    clearClientQr();
+    var linkBtn = el('clientModeLink');
+    var qrBtn = el('clientModeQr');
+    if (linkBtn && linkBtn.classList) {
+      linkBtn.classList.toggle('active', state.client.mode === 'link');
+      linkBtn.setAttribute('aria-pressed', state.client.mode === 'link' ? 'true' : 'false');
+    }
+    if (qrBtn && qrBtn.classList) {
+      qrBtn.classList.toggle('active', state.client.mode === 'qr');
+      qrBtn.setAttribute('aria-pressed', state.client.mode === 'qr' ? 'true' : 'false');
+    }
+    renderClientList();
+  }
+
   // clearClientError 清空客户端列表错误提示，避免旧错误残留到下一次操作。
   function clearClientError() {
     var box = el('clientError');
@@ -3963,31 +4296,37 @@
     clearClientSensitive();
   }
 
-  // createClientRow 生成客户端列表单行，保留查看/复制/二维码三个显式操作。
+  // createClientRow 生成客户端列表单行：本地图标 + 名称 + 眼睛 + 复制或二维码图标（单行 39–44px）。
   function createClientRow(client) {
     var row = make('div', 'client-row');
     row.id = 'client-row-' + client.target;
     row.setAttribute('data-client-target', client.target);
     row.setAttribute('role', 'listitem');
-    var info = make('div', 'client-row-info');
-    info.appendChild(make('strong', 'client-row-name', client.name));
-    if (client.hint) {
-      info.appendChild(make('span', 'client-row-hint', client.hint));
+    var iconWrap = make('span', 'client-row-icon');
+    iconWrap.appendChild(iconSVG('client-' + client.target));
+    row.appendChild(iconWrap);
+    row.appendChild(make('span', 'client-row-name', client.name));
+    if (client.target === 'surgemac' || client.target === 'quantumultx') {
+      var info = make('span', 'client-row-info-icon');
+      info.appendChild(iconSVG('info'));
+      info.title = client.hint || '';
+      info.setAttribute('aria-label', client.hint || client.name);
+      row.appendChild(info);
     }
-    row.appendChild(info);
     var actions = make('div', 'client-row-actions');
-    var viewBtn = button('查看', 'ghost', function () { viewClient(client); });
+    var viewBtn = iconButton('eye', client.name + '：预览或下载', 'client-row-view', function () { viewClient(client); });
     viewBtn.id = 'client-view-' + client.target;
-    viewBtn.setAttribute('aria-label', '查看 ' + client.name + ' 导出内容');
     actions.appendChild(viewBtn);
-    var copyBtn = button('复制', 'primary', function () { copyClientLink(client); });
-    copyBtn.id = 'client-copy-' + client.target;
-    copyBtn.setAttribute('aria-label', '复制 ' + client.name + ' 订阅链接');
-    actions.appendChild(copyBtn);
-    var qrBtn = button('二维码', 'ghost', function () { toggleClientQr(client); });
-    qrBtn.id = 'client-qr-' + client.target;
-    qrBtn.setAttribute('aria-label', '生成 ' + client.name + ' 订阅链接二维码');
-    actions.appendChild(qrBtn);
+    var mode = state.client && state.client.mode === 'qr' ? 'qr' : 'link';
+    if (mode === 'qr') {
+      var qrBtn = iconButton('qr', client.name + '：生成二维码', 'primary client-row-qr', function () { toggleClientQr(client); });
+      qrBtn.id = 'client-qr-' + client.target;
+      actions.appendChild(qrBtn);
+    } else {
+      var copyBtn = iconButton('copy', client.name + '：复制订阅链接', 'primary client-row-copy', function () { copyClientLink(client); });
+      copyBtn.id = 'client-copy-' + client.target;
+      actions.appendChild(copyBtn);
+    }
     row.appendChild(actions);
     return row;
   }
@@ -4011,13 +4350,18 @@
       return;
     }
     clearClientSensitive();
-    state.client = { context: context, qrTarget: '', qrOpen: false, copySeq: 0, qrSeq: 0, viewSeq: 0 };
+    state.client = { context: context, mode: 'link', qrTarget: '', qrOpen: false, copySeq: 0, qrSeq: 0, viewSeq: 0, downloadSeq: 0 };
+    resetClientOptions();
     var subtitle = el('clientSubtitle');
     if (subtitle) {
       subtitle.textContent = context.name || context.title || '';
     }
-    renderClientList();
+    setClientMode('link');
     showDialog('clientDialog');
+    var body = el('clientDialogBody');
+    if (body) {
+      body.scrollTop = 0;
+    }
   }
 
   // bindCardMain 让卡片主体可点击、可键盘聚焦并按 Enter/空格打开客户端列表。
@@ -4066,7 +4410,7 @@
       if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.copySeq !== seq) {
         return false;
       }
-      var relative = personalLinkURL(path, client.target);
+      var relative = clientLinkURL(path, client.target);
       if (!relative) {
         showClientError('服务端未返回可用的个人链接路径');
         return false;
@@ -4145,7 +4489,7 @@
       if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.qrSeq !== seq) {
         return false;
       }
-      var relative = personalLinkURL(path, client.target);
+      var relative = clientLinkURL(path, client.target);
       if (!relative) {
         showClientError('服务端未返回可用的个人链接路径');
         return false;
@@ -4171,18 +4515,48 @@
     }
   }
 
-  // viewClient 对当前行按需执行一次不核销兼容检查，成功后打开对应客户端预览。
+  // downloadClientTarget 在关闭「在网页中预览」时通过管理 GET 下载当前客户端导出文件，不核销分享令牌。
+  async function downloadClientTarget(client) {
+    var ctx = state.client;
+    if (!ctx || !client) {
+      return false;
+    }
+    var epoch = state.sessionEpoch;
+    var seq = (ctx.downloadSeq = (ctx.downloadSeq || 0) + 1);
+    clearClientError();
+    var url = appendQuery(exportURL(ctx.context, client.target, 'nodes', false), clientOptionExtras());
+    try {
+      var blob = await requestURL(API_BASE + url, { blob: true });
+      if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.downloadSeq !== seq) {
+        return false;
+      }
+      var filename = safeExportFilename(ctx.context, client.target, 'nodes', client.target);
+      triggerBlobDownload(blob, filename);
+      showClientStatus('已开始下载 ' + filename, 'ok');
+      return true;
+    } catch (error) {
+      if (state.client === ctx && epoch === state.sessionEpoch) {
+        handleClientError(error);
+      }
+      return false;
+    }
+  }
+
+  // viewClient 按「在网页中预览」开关分支：开启走不核销兼容检查与预览，关闭走管理下载。
   async function viewClient(client) {
     var ctx = state.client;
     if (!ctx || !client) {
       return false;
+    }
+    if (!clientWebPreviewEnabled()) {
+      return downloadClientTarget(client);
     }
     var epoch = state.sessionEpoch;
     var seq = (ctx.viewSeq = (ctx.viewSeq || 0) + 1);
     clearClientError();
     showClientStatus('正在按需检查 ' + client.name + ' 兼容性…', 'loading');
     try {
-      var result = await requestCheck(exportURL(ctx.context, client.target, 'nodes', true));
+      var result = await requestCheck(appendQuery(exportURL(ctx.context, client.target, 'nodes', true), clientOptionExtras()));
       if (state.client !== ctx || epoch !== state.sessionEpoch || ctx.viewSeq !== seq) {
         return false;
       }
@@ -7038,6 +7412,27 @@
     el('revokeShareBtn').addEventListener('click', revokeShare);
     el('shareTarget').addEventListener('change', syncShareSelection);
     el('shareFormat').addEventListener('change', syncShareSelection);
+    el('clientModeLink').addEventListener('click', function () { setClientMode('link'); });
+    el('clientModeQr').addEventListener('click', function () { setClientMode('qr'); });
+    var clientOptionIds = ['clientOptUnsupported', 'clientOptPretty', 'clientOptNoFlow', 'clientOptWebPreview'];
+    for (var coi = 0; coi < clientOptionIds.length; coi += 1) {
+      var optionBox = el(clientOptionIds[coi]);
+      if (optionBox) {
+        optionBox.addEventListener('change', function () {
+          hideClientFallback();
+          clearClientQr();
+        });
+      }
+    }
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      var openDialogs = document.querySelectorAll('dialog[open]');
+      if (openDialogs.length === 0) {
+        closeAllCardLayers();
+      }
+    });
     el('clientFallbackSelectBtn').addEventListener('click', function () {
       var input = el('clientFallbackLink');
       if (input && typeof input.select === 'function') {

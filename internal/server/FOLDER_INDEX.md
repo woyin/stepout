@@ -72,3 +72,5 @@ API 层，实现 Stepout 的统一 HTTP 入口：按可信 Host 精确分发管�
 - `backend_alias` 相关回归：`TestLegacyAliasPreservesEncodedPathAndQuery`、`TestLegacyKeyIsolationMatrix`、`TestHostRoutingBoundaries`、`TestStoreLayout*`、`TestUnifiedArchitectureContract`。
 - `personal_links_http_test.go`：第36批个人长期只读链接真实 HTTP 集成回归（管理域/旧域/Hub 路由、主密钥与旧 Backend/自动化令牌/跨源权限隔离、并发与重启稳定、组合删除同名重建不继承、旧限次分享互不影响、公开参数与路径严格拒绝、DELETE 撤销）。
 - `extra_client_http_test.go`：第35批 16 客户端目标在订阅与真实组合名上的管理导出/个人链接逐字节对照、无 format 等价 nodes、check/1 与 profile 拒绝、旧兼容 v2ray 别名与 Base64 解码回归（使用本地合成节点与真实 HTTP 路由）。
+- `resource_clone_test.go`：第40–41批 `POST /api/v1/clone` 与 `GET /api/v1/config-export` 真实 HTTP 回归（订阅/文件/组合往返、特殊名、权限/方法/查询校验、同名 409、跨类型隔离、并发原子性与额度上限，导出文档不含 ID/授权/`_stepoutIdentity`；订阅本地模板引用展开为内联 `template` 并可在另一隔离实例重建，失效/远程 422、超限 507）。
+- `export_options_test.go`：第40–41批 `includeUnsupportedProxy`/`prettyYaml`/`noFlow` 真实 HTTP 端到端回归（默认逐字节不变、选项生效与缓存隔离、个人链接白名单与授权核销、组合与旧兼容下载、Surfboard/Quantumult X/Surge Mac 可省略提示字段与不可省略安全字段 422）。

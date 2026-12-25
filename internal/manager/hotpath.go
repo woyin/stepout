@@ -70,15 +70,15 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request, kind, id,
 	if _, ok := h.authorizeMeta(w, kind, id, token); !ok {
 		return
 	}
-	target, format, check, ok := h.prepareExportRequest(w, r, kind, id, token)
+	target, format, check, opts, ok := h.prepareExportRequest(w, r, kind, id, token)
 	if !ok {
 		return
 	}
 	if check {
-		h.checkSubscriptionExport(w, r, id, target, format)
+		h.checkSubscriptionExport(w, r, id, target, format, opts)
 		return
 	}
-	if h.handleExportCacheHit(w, r, kind, id, token, target, format, force) {
+	if h.handleExportCacheHit(w, r, kind, id, token, target, format, force, opts) {
 		return
 	}
 	gated, release, ok := h.acquire(w, r)
@@ -95,7 +95,7 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request, kind, id,
 		http.NotFound(w, r)
 		return
 	}
-	rd, state, err := h.export(gated.Context(), record, target, force, format)
+	rd, state, err := h.export(gated.Context(), record, target, force, format, opts)
 	if err != nil {
 		h.exportError(w, err)
 		return
@@ -124,25 +124,25 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request, kind, id,
 }
 
 // prepareExportRequest 校验 check 权限并解析目标/格式，失败时直接写出对应错误响应。
-func (h *Handler) prepareExportRequest(w http.ResponseWriter, r *http.Request, kind, id, token string) (string, string, bool, bool) {
+func (h *Handler) prepareExportRequest(w http.ResponseWriter, r *http.Request, kind, id, token string) (string, string, bool, exportOptions, bool) {
 	check, checkErr := parseCheckQuery(r)
 	if checkErr != nil {
 		h.error(w, exportModeStatus(checkErr.code), checkErr.message)
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
 	if check && (token != "" || !managementExportAllowed(r.Context())) {
 		h.error(w, http.StatusBadRequest, "export check is only available on private management exports")
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
 	target, format, ok := h.parseExportRequestMode(w, r, kind, check)
 	if !ok {
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
-	return target, format, check, true
+	return target, format, check, parseExportOptions(r.URL.Query()), true
 }
 
 // handleExportCacheHit 在独立受限读通道尝试返回指定目标/格式的旧成品缓存。
-func (h *Handler) handleExportCacheHit(w http.ResponseWriter, r *http.Request, kind, id, token, target, format string, force bool) bool {
+func (h *Handler) handleExportCacheHit(w http.ResponseWriter, r *http.Request, kind, id, token, target, format string, force bool, opts exportOptions) bool {
 	if force {
 		return false
 	}
@@ -156,7 +156,7 @@ func (h *Handler) handleExportCacheHit(w http.ResponseWriter, r *http.Request, k
 		release()
 		return true
 	}
-	if rd, hit := h.cfg.Cache.Get(outputKeyMode(meta.record(), target, format)); hit {
+	if rd, hit := h.cfg.Cache.Get(outputKeyMode(meta.record(), target, format, opts)); hit {
 		defer release()
 		h.stats.outputHits.Add(1)
 		h.writeExport(w, r, rd, "HIT")

@@ -46,7 +46,7 @@ func (h *Handler) writeExportCheckLoadError(w http.ResponseWriter, err error) {
 }
 
 // checkSubscriptionExport 在受控重任务额度内验证订阅导出兼容性，不发布缓存。
-func (h *Handler) checkSubscriptionExport(w http.ResponseWriter, r *http.Request, id, target, format string) {
+func (h *Handler) checkSubscriptionExport(w http.ResponseWriter, r *http.Request, id, target, format string, opts exportOptions) {
 	gated, release, ok := h.acquire(w, r)
 	if !ok {
 		return
@@ -68,7 +68,7 @@ func (h *Handler) checkSubscriptionExport(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer prepareRelease()
-	if err := profile.CheckMode(nodes, target, format, template); err != nil {
+	if err := profile.CheckMode(nodes, target, format, template, opts.profileOptions()); err != nil {
 		h.writeExportCheckFail(w, classifyExportCheckError(err))
 		return
 	}
@@ -76,7 +76,7 @@ func (h *Handler) checkSubscriptionExport(w http.ResponseWriter, r *http.Request
 }
 
 // checkCollectionExport 在受控重任务额度内验证组合导出兼容性，不写资源或缓存。
-func (h *Handler) checkCollectionExport(w http.ResponseWriter, r *http.Request, group groups.Group, target, format string) {
+func (h *Handler) checkCollectionExport(w http.ResponseWriter, r *http.Request, group groups.Group, target, format string, opts exportOptions) {
 	gated, release, ok := h.acquire(w, r)
 	if !ok {
 		return
@@ -87,7 +87,7 @@ func (h *Handler) checkCollectionExport(w http.ResponseWriter, r *http.Request, 
 		h.writeExportCheckLoadError(w, err)
 		return
 	}
-	if err := profile.CheckMode(nodes, target, format, ""); err != nil {
+	if err := profile.CheckMode(nodes, target, format, "", opts.profileOptions()); err != nil {
 		h.writeExportCheckFail(w, classifyExportCheckError(err))
 		return
 	}

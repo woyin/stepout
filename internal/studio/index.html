@@ -17,7 +17,7 @@
   <section id="authView" class="auth-shell" aria-labelledby="authTitle">
     <div class="auth-card">
       <div class="brand brand-large">
-        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="/studio/icons.svg#brand"></use></svg></span>
         <div>
           <p class="eyebrow">STEPOUT CONSOLE</p>
           <h1 id="authTitle">Stepout 管理工作台</h1>
@@ -52,7 +52,7 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <span class="brand-mark" aria-hidden="true">S</span>
+          <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="/studio/icons.svg#brand"></use></svg></span>
           <div class="brand-text">
             <strong>Stepout 管理工作台</strong>
             <span>订阅与规则控制台</span>
@@ -68,26 +68,26 @@
       <aside class="sidebar" aria-label="主导航">
         <nav class="kind-nav" id="kindNav">
           <button class="kind-tab active" type="button" data-view="overview" aria-pressed="true">
-            <span class="kind-name">首页概览</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#overview"></use></svg>首页概览</span>
           </button>
           <button class="kind-tab" type="button" data-view="subscriptions" aria-pressed="false">
-            <span class="kind-name">订阅管理</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#brand"></use></svg>订阅管理</span>
             <span class="count-badge" id="subscriptionsCount">0</span>
           </button>
           <button class="kind-tab" type="button" data-view="collections" aria-pressed="false">
-            <span class="kind-name">组合订阅</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#collection"></use></svg>组合订阅</span>
             <span class="count-badge" id="collectionsCount">0</span>
           </button>
           <button class="kind-tab" type="button" data-view="files" aria-pressed="false">
-            <span class="kind-name">文件管理</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#file"></use></svg>文件管理</span>
             <span class="count-badge" id="filesCount">0</span>
           </button>
           <button class="kind-tab" type="button" data-view="tokens" aria-pressed="false">
-            <span class="kind-name">分享与令牌</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#token"></use></svg>分享与令牌</span>
             <span class="count-badge" id="tokensCount">0</span>
           </button>
           <button class="kind-tab" type="button" data-view="system" aria-pressed="false">
-            <span class="kind-name">我的与系统</span>
+            <span class="kind-name"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#settings"></use></svg>我的与系统</span>
           </button>
         </nav>
       </aside>
@@ -165,7 +165,6 @@
           <div class="hero-row">
             <div>
               <h1 id="subTitle">订阅管理</h1>
-              <p class="muted">管理本地与远程订阅、节点处理、定时刷新、脚本、模板、流量与多目标导出。</p>
             </div>
             <div class="toolbar">
               <label class="search-box">
@@ -189,7 +188,6 @@
           <div class="hero-row">
             <div>
               <h1 id="colTitle">组合订阅</h1>
-              <p class="muted">将多个订阅按顺序组合，统一处理节点、脚本与多目标导出。</p>
             </div>
             <div class="toolbar">
               <button id="colRefreshBtn" class="btn ghost" type="button">刷新</button>
@@ -210,7 +208,6 @@
           <div class="hero-row">
             <div>
               <h1 id="fileTitle">文件管理</h1>
-              <p class="muted">管理本地文本与远程文件，支持预览、导出与基础分享。</p>
             </div>
             <div class="toolbar">
               <label class="search-box">
@@ -708,7 +705,7 @@
         <h2 id="editorTitle">新建订阅</h2>
         <p id="editorSubtitle" class="muted">填写资源信息，保存后即可预览与分享。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="editorDialog" aria-label="关闭编辑窗口">×</button>
+      <button class="icon-btn" type="button" data-close="editorDialog" aria-label="关闭编辑窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <form id="editorForm" class="modal-body" novalidate>
       <p id="editorError" class="form-error" role="alert" hidden></p>
@@ -867,7 +864,7 @@
         <h2 id="collectionTitle">新建组合订阅</h2>
         <p id="collectionSubtitle" class="muted">选择来源订阅并配置节点处理与脚本。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="collectionDialog" aria-label="关闭组合编辑窗口">×</button>
+      <button class="icon-btn" type="button" data-close="collectionDialog" aria-label="关闭组合编辑窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <form id="collectionForm" class="modal-body" novalidate>
       <p id="collectionError" class="form-error" role="alert" hidden></p>
@@ -936,7 +933,7 @@
         <h2 id="exportTitle">导出</h2>
         <p id="exportSubtitle" class="muted">选择客户端与内容类型，检查兼容性后预览、下载或签发专属订阅链接。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="exportDialog" aria-label="关闭导出窗口">×</button>
+      <button class="icon-btn" type="button" data-close="exportDialog" aria-label="关闭导出窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <form id="exportForm" class="modal-body" novalidate>
       <p id="exportError" class="form-error" role="alert" hidden></p>
@@ -1055,15 +1052,29 @@
     </div>
   </dialog>
 
-  <dialog id="clientDialog" class="modal modal-wide client-dialog" aria-labelledby="clientTitle">
+  <dialog id="clientDialog" class="modal client-dialog" aria-labelledby="clientTitle">
     <div class="modal-head">
       <div>
-        <h2 id="clientTitle">客户端列表</h2>
-        <p id="clientSubtitle" class="muted">选择客户端查看、复制或生成本地二维码；打开窗口不会自动签名或批量检查。</p>
+        <h2 id="clientTitle">预览/拷贝订阅</h2>
+        <p id="clientSubtitle" class="muted"></p>
       </div>
-      <button class="icon-btn" type="button" data-close="clientDialog" aria-label="关闭客户端列表">×</button>
+      <button class="icon-btn" type="button" data-close="clientDialog" aria-label="关闭客户端列表"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
-    <div class="modal-body">
+    <div class="modal-body" id="clientDialogBody">
+      <details id="clientHint" class="client-hint">
+        <summary><span>部分功能需使用参数</span><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#info"></use></svg></summary>
+        <p class="client-hint-body">「含不支持的协议」仅对 Surfboard、Quantumult X、Surge Mac 生效：显式包含节点并省略该客户端无映射的可选提示字段；Clash/Mihomo/Stash/JSON 原样保留；其他客户端仍会明确报不兼容。</p>
+      </details>
+      <div class="client-options">
+        <label class="client-option"><input id="clientOptUnsupported" type="checkbox">含不支持的协议</label>
+        <label class="client-option"><input id="clientOptPretty" type="checkbox">更易读的 YAML</label>
+        <label class="client-option"><input id="clientOptNoFlow" type="checkbox">不查询订阅流量信息</label>
+        <label class="client-option"><input id="clientOptWebPreview" type="checkbox" checked>在网页中预览</label>
+      </div>
+      <div class="client-mode" role="group" aria-label="行操作模式">
+        <button id="clientModeLink" class="client-mode-btn active" type="button" aria-pressed="true">复制链接</button>
+        <button id="clientModeQr" class="client-mode-btn" type="button" aria-pressed="false">二维码</button>
+      </div>
       <p id="clientError" class="form-error" role="alert" hidden></p>
       <p id="clientStatus" class="export-check" role="status" aria-live="polite" hidden></p>
       <div id="clientList" class="client-list" role="list" aria-label="客户端列表"></div>
@@ -1076,15 +1087,13 @@
         <canvas id="clientQrCanvas" class="qr-canvas" aria-label="客户端订阅链接二维码"></canvas>
       </div>
       <p id="clientQrLabel" class="field-hint" hidden></p>
-      <details id="clientAdvancedDetails" class="advanced-details">
-        <summary>高级导出（模板 / 完整配置 / 下载）</summary>
-        <p class="field-hint">高级导出保留预览内容、下载文件、模板与完整配置选择，并展示安全兼容错误；仅在显式打开时执行兼容检查。</p>
-        <button id="clientAdvancedBtn" class="btn ghost" type="button">打开高级导出</button>
-      </details>
-    </div>
-    <div class="modal-actions">
-      <button id="clientShareBtn" class="btn ghost" type="button">专属分享授权</button>
-      <button class="btn primary" type="button" data-close="clientDialog">关闭</button>
+      <div class="client-footer">
+        <button id="clientShareBtn" class="btn ghost" type="button">专属分享授权</button>
+        <details id="clientAdvancedDetails" class="advanced-details">
+          <summary>高级导出（模板 / 完整配置 / 下载）</summary>
+          <button id="clientAdvancedBtn" class="btn ghost" type="button">打开高级导出</button>
+        </details>
+      </div>
     </div>
   </dialog>
 
@@ -1094,7 +1103,7 @@
         <h2 id="previewTitle">多目标导出预览</h2>
         <p id="previewSubtitle" class="muted">纯文本预览，不会执行或渲染导出内容。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="previewDialog" aria-label="关闭预览窗口">×</button>
+      <button class="icon-btn" type="button" data-close="previewDialog" aria-label="关闭预览窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="preview-toolbar">
       <label class="inline-field" id="previewTargetWrap">
@@ -1147,7 +1156,7 @@
         <h2 id="shareTitle">专属分享授权</h2>
         <p id="shareSubtitle" class="muted">打开窗口不会自动生成或替换已有分享；只有明确确认后才会替换旧分享。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="shareDialog" aria-label="关闭分享窗口">×</button>
+      <button class="icon-btn" type="button" data-close="shareDialog" aria-label="关闭分享窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="shareError" class="form-error" role="alert" hidden></p>
@@ -1229,7 +1238,7 @@
         <h2 id="flowTitle">流量查询</h2>
         <p id="flowSubtitle" class="muted">来自订阅响应的流量与到期信息。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="flowDialog" aria-label="关闭流量窗口">×</button>
+      <button class="icon-btn" type="button" data-close="flowDialog" aria-label="关闭流量窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="flowError" class="form-error" role="alert" hidden></p>
@@ -1247,7 +1256,7 @@
         <h2 id="versionsTitle">历史版本</h2>
         <p id="versionsSubtitle" class="muted">查看并恢复该资源的历史版本。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="versionsDialog" aria-label="关闭历史版本窗口">×</button>
+      <button class="icon-btn" type="button" data-close="versionsDialog" aria-label="关闭历史版本窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="versionsError" class="form-error" role="alert" hidden></p>
@@ -1269,7 +1278,7 @@
         <h2 id="nodesTitle">节点列表</h2>
         <p id="nodesSubtitle" class="muted">按需读取当前订阅处理后的节点。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="nodesDialog" aria-label="关闭节点窗口">×</button>
+      <button class="icon-btn" type="button" data-close="nodesDialog" aria-label="关闭节点窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="nodesError" class="form-error" role="alert" hidden></p>
@@ -1338,7 +1347,7 @@
         <h2 id="restorePreviewTitle">恢复预检</h2>
         <p class="muted">请核对备份与现有资源的差异，确认后才会写入。</p>
       </div>
-      <button class="icon-btn" type="button" data-close="restorePreviewDialog" aria-label="关闭恢复预检窗口">×</button>
+      <button class="icon-btn" type="button" data-close="restorePreviewDialog" aria-label="关闭恢复预检窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="restorePreviewScope" class="field-hint">资源快照范围：仅包含订阅与文件资源；不包含组合订阅、分享令牌、扩展数据、登录会话与版本历史。</p>
@@ -1364,7 +1373,7 @@
   <dialog id="confirmDialog" class="modal modal-sm" aria-labelledby="confirmTitle">
     <div class="modal-head">
       <h2 id="confirmTitle">确认操作</h2>
-      <button class="icon-btn" type="button" data-close="confirmDialog" aria-label="关闭确认窗口">×</button>
+      <button class="icon-btn" type="button" data-close="confirmDialog" aria-label="关闭确认窗口"><svg class="icon" aria-hidden="true"><use href="/studio/icons.svg#close"></use></svg></button>
     </div>
     <div class="modal-body">
       <p id="confirmText"></p>

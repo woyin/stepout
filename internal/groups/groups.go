@@ -32,6 +32,12 @@ const (
 	identityHexBytes = 16
 )
 
+// ErrGroupExists 表示组合订阅名称已存在，供上层映射为冲突状态。
+var ErrGroupExists = errors.New("组合订阅名称已存在")
+
+// ErrGroupLimit 表示组合订阅数量超过上限，供上层映射为容量不足状态。
+var ErrGroupLimit = errors.New("组合订阅数量超过限制")
+
 var groupKnownKeys = map[string]struct{}{
 	"name":             {},
 	"subscriptions":    {},
@@ -417,7 +423,7 @@ func decodeStoredGroup(raw json.RawMessage) (Group, error) {
 // buildEntries 复制并校验组合订阅切片及名称唯一性。
 func buildEntries(all []Group) ([]Group, error) {
 	if len(all) > maxGroups {
-		return nil, errors.New("组合订阅数量超过限制")
+		return nil, ErrGroupLimit
 	}
 	rows := make([]Group, 0, len(all))
 	seen := map[string]bool{}
@@ -644,13 +650,13 @@ func (s *Store) Create(g Group) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.groups) >= maxGroups {
-		return errors.New("组合订阅数量超过限制")
+		return ErrGroupLimit
 	}
 	if err := validateGroup(g); err != nil {
 		return err
 	}
 	if s.indexLocked(g.Name) >= 0 {
-		return fmt.Errorf("组合订阅名称已存在: %s", g.Name)
+		return fmt.Errorf("%w: %s", ErrGroupExists, g.Name)
 	}
 	id, err := uniqueGroupIdentity(s.identitySetLocked())
 	if err != nil {

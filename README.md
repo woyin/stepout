@@ -439,7 +439,7 @@ go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR|TestStudio35'
 
 ### 客户端列表与卡片操作（16 行）
 
-- 订阅卡片快捷按钮为「复制通用链接 / 编辑 / 刷新 / 更多」；组合卡片为「复制通用链接 / 编辑 / 更多」。点击卡片主体或聚焦后按 Enter/空格打开「客户端列表」（`clientDialog`）；「更多」菜单订阅含高级导出、预览、节点、历史、流量、专属分享授权、删除，组合含多目标预览、高级导出、专属分享授权、删除。
+- 订阅/组合/文件卡片为紧凑卡片（左标 + 粗体名 + 单行来源副标题 + 右侧 3 个图标工具「更多操作 / 编辑 / 展开快捷操作」）：点「更多操作」在卡片内文档流展开第一层操作（订阅含专属分享授权、复制通用链接、刷新、预览、节点、历史版本、流量查询、高级导出；组合含专属分享授权、复制通用链接、多目标预览、高级导出；文件含分享、预览、历史版本）；点「展开快捷操作」或横向触控滑动（`|dx|>40px` 且 `|dy|<30px`）切换第二层圆形操作「克隆副本 / 导出配置 JSON / 删除」。点击订阅/组合卡片主体或聚焦后按 Enter/空格打开「客户端列表」（`clientDialog`）；文件卡片主体不可点击（无客户端列表）。按 Esc 在无打开弹窗时收起全部卡片操作层，切换视图也会收起。
 - 客户端列表固定 16 行（规范小写 `target`）：通用订阅(`auto`)、Stash(`stash`)、Mihomo(`mihomo`)、Clash(`clash`)、Egern(`egern`)、Surfboard(`surfboard`)、Surge(`surge`)、Surge Mac(`surgemac`)、Loon(`loon`)、Shadowrocket(`shadowrocket`)、Quantumult X(`quantumultx`)、sing-box(`singbox`)、V2Ray(`v2ray`)、URI(`uri`)、Base64(`base64`)、JSON(`json`)。每行有「查看 / 复制 / 二维码」。打开列表**不发任何请求**，不批量检查或预签发。
 - 「复制」仅在点击时调用一次 `POST /api/v1/personal-links`（订阅 `{type:"sub",resource:"<订阅ID>"}`，组合 `{type:"col",resource:"<组合名>"}`），得到 `{path:"/share/p/..."}` 后同源拼出 `?target=<target>&format=nodes` 并复制；卡片「复制通用链接」固定 `?target=auto&format=nodes`。剪贴板失败（含 Safari 手势过期）显示可见只读兜底输入（全选/手动复制），30 秒、关闭或切换后清除。
 - 「查看」仅对当前行发一次管理域 `GET .../export?...&target=<target>&format=nodes&check=1`；成功打开对应客户端预览，不兼容时展示服务端安全中文原因与分类码且不打开预览。
@@ -449,7 +449,7 @@ go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR|TestStudio35'
 ### 个人长期只读链接与旧分享/令牌区别
 
 - 管理接口 `POST/DELETE /api/v1/personal-links` 仅主管理员同源；请求严格单 JSON `{type:"sub"|"col",resource:...}`，未知字段/多文档/非法类型/缺失资源固定拒绝，响应 `Cache-Control: no-store`；POST 返回裸 `{path:"/share/p/<22位opaque>/<43位token>"}`，DELETE 返回裸 `{ok:true}`；自动化令牌 403、跨源 403、旧 Backend 密钥 401、旧域管理写入 404。文件不支持个人链接。
-- 公开链接 `/share/p/<opaque>/<token>` 仅 GET，旧域与管理域可用、Hub 域 404；路径固定两段，拒绝 RawPath/Opaque/额外段；查询仅允许单值 `target` 与 `format=nodes`（缺省 `auto`+`nodes`），拒绝 `check/refresh/noCache/name/url/content/$options`、`format=profile`、重复或未知参数（400）；错误凭据统一 404 且不记录输入；复用订阅导出缓存/flight 与组合聚合/渲染重型额度，不核销任何授权；访问记录允许/拒绝尝试（不含输入）。
+- 公开链接 `/share/p/<opaque>/<token>` 仅 GET，旧域与管理域可用、Hub 域 404；路径固定两段，拒绝 RawPath/Opaque/额外段；查询仅允许单值 `target`、`format=nodes`、`includeUnsupportedProxy`、`prettyYaml`/`pretty-yaml`、`noFlow`（缺省 `auto`+`nodes`，选项默认空），拒绝 `check/refresh/noCache/name/url/content/$options`、`format=profile`、重复或未知参数（400）；错误凭据统一 404 且不记录输入；复用订阅导出缓存/flight 与组合聚合/渲染重型额度，不核销任何授权；访问记录允许/拒绝尝试（不含输入）。
 - 生命周期：订阅按不可变资源 ID 绑定，组合按持久化稳定身份 `_stepoutIdentity` 绑定（保存在 `collections/groups.json`，不暴露 API；旧组合缺失身份时首次签发才生成并原子写回）。更新配置、恢复历史版本、改名与重启保持同一地址；订阅删除或同名重建（新 ID）、组合删除或同名重建（新身份）、兼容批量替换移除、整站/Gist 恢复移除或恢复前已陈旧绑定均使旧链接 404，重新签发得到新地址；撤销个人链接后旧地址 404，不影响其它资源与旧分享。
 - 与独立分享/令牌区别：
 
@@ -473,6 +473,48 @@ go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR|TestStudio35'
 - 个人链接凭据存于当前业务根（默认 `/data/manager/substore/personal-links/`，目录 0700、`links.json`/`key.bin` 0600，明文令牌以 AES-256-GCM 加密、独立随机密钥，最多 4096 条、`links.json` ≤4 MiB）；组合稳定身份 `_stepoutIdentity` 写入 `collections/groups.json`；均不进入整站快照/Gist 备份（备份仍只含 manifest 与订阅/文件资源 JSON）。跨卷恢复需同时保留/迁移整个 `/data/manager`（含业务根 `personal-links/` 与 `collections/groups.json`），否则原个人地址失效需重新签发。
 - 整站/Gist 恢复移除订阅或发现恢复前已陈旧订阅绑定时会失效对应该订阅的个人链接；保留同一资源 ID 的订阅链接继续有效；组合不在整站备份中，恢复不会改写组合身份。
 - 升级不搬迁数据、不改写既有资源/授权/版本/审计；旧组件/旧分享/旧令牌不受影响。回退到第35批前镜像时，`/api/v1/personal-links` 与 `/share/p/...` 不可用（旧分享仍可用），旧组合配置保留未知 JSON 字段但不理解个人链接用途；回滚前先备份整个 `/data/manager`，并预期回退后需继续使用旧分享或重新升级后再用个人链接。部署规格保持纯 Go 单进程、Fly.io `shared-cpu-1x` / 1 CPU / 256 MB、SJC 圣何塞、`GOMAXPROCS=1`、`GOMEMLIMIT=144MiB`、`MAX_CONCURRENT_CONVERSIONS=1`、`MANAGER_CONCURRENCY=1`、`MANAGER_MAX_QUEUE=4`。
+
+## 第40–42批 紧凑卡片、克隆与单资源配置导出、客户端弹窗开关
+
+以下行为已按当前工作树源码核对（`internal/studio/{index.html,studio.js,studio.css}`、`internal/manager/resource_clone.go`、`internal/manager/export_options.go`、`internal/subscription/export_options.go`、`internal/profile/options.go`）。
+
+### 订阅 / 组合 / 文件卡片与键盘操作
+
+- 三种资源统一紧凑卡片：左侧资源图标、粗体名称（超长省略号，保留完整名称的可访问标签）、单行副标题（订阅：本地/远程 + 已分享 + 定时刷新；组合：N 个订阅；文件：本地/远程 + 已分享）、右侧 3 个图标工具「更多操作 / 编辑 / 展开快捷操作」。
+- 第一层（更多操作，文档流内展开）：订阅 = 专属分享授权、复制通用链接、刷新、预览、节点、历史版本、流量查询、高级导出；组合 = 专属分享授权、复制通用链接、多目标预览、高级导出；文件 = 分享、预览、历史版本。第二层（展开快捷操作或触控横滑）：克隆副本（蓝）、导出配置 JSON（绿）、删除（红），删除仍走确认弹窗。
+- 键盘与触控：订阅/组合卡片主体为 `role="button" tabindex="0"`，Enter/空格打开 `clientDialog`；文件卡片主体不可点击（文件不支持个人长期链接与 16 行客户端列表）；「更多操作」「展开快捷操作」为按钮并维护 `aria-expanded`；无打开弹窗时 Esc 收起全部卡片操作层；切换视图收起全部层；触控横滑阈值 `|dx|>40px` 且 `|dy|<30px` 切换第二层，不误开客户端弹窗。
+- 布局保持三档（桌面/平板/手机）零水平溢出与操作按钮不被遮挡；卡片操作层位于文档流内，不使用绝对定位浮层。
+
+### 克隆与单资源配置 JSON 导出 API（仅主管理员同源）
+
+- `POST /api/v1/clone`：仅主管理员同源（主密钥 Bearer 或主角色会话 Cookie）；自动化令牌 403、跨源 403、匿名/旧 Backend 密钥 401、旧域/Hub 域 404；拒绝 RawPath/Opaque/查询串（400）；仅 POST（其他方法 405 + `Allow: POST`）。请求严格单 JSON（`Content-Type: application/json`，未知字段/多文档 400）：`{"type":"sub"|"col"|"file","resource":"<订阅/文件ID 或 组合名称>","name":"<新名称>"}`。成功 201 裸 JSON：`{"type":"sub","name":"新名称","id":"<32位ID>"}`（组合无 `id`），不回显资源正文。错误：未知资源 404、同名已存在 409（持锁原子检查，不覆盖）、非法名称/类型 400、存储额度/数量上限 507。
+- 克隆语义：复制 `Spec` 业务定义（name、source、content 或 urls+headers、processing、script、template、templateFileId、refresh）或组合业务字段（name/subscriptions/processing/script/扩展字段）；**不复制** ID、分享摘要、版本历史、SubStore 附加元数据、个人链接身份、授权、审计或管理密钥。订阅/文件生成新 32 位 ID；组合由 `groups.Create` 生成新稳定身份并拒绝同名；订阅新名称不得含 `/`。`templateFileId` 原样复制（仍指向同一文件资源 ID）。并发同名仅 1 个 201、其余 409；克隆不复制旧分享/令牌/版本历史/个人链接。
+- `GET /api/v1/config-export`：权限边界同上，仅 GET（其他方法 405 + `Allow: GET`）；查询严格仅单值 `type` 与 `resource`（缺失/重复/未知/非法 400），资源未知 404。响应 `Content-Type: application/json; charset=utf-8`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`Content-Disposition: attachment; filename="<ASCII回退>"; filename*=UTF-8''<百分号编码>`；附件名 `sub-store_<sub|collection|file>_<清理后名称>.json`（控制字符与 `/\:*?"<>|` 替换为 `_`，按 UTF-8 边界截断到 120 字节）。
+- 导出文档结构：`{"format":"stepout-config","version":1,"type":"sub","resource":{...}}`；`sub`/`file` 的 `resource` 为完整 `Spec`，`col` 的 `resource` 为组合 JSON（不含 `_stepoutIdentity`）；不含 ID、shareDigest、updatedAt、版本历史、substore 元数据、个人链接/授权/审计/管理密钥。订阅若引用本地模板文件（`templateFileId`），导出时把该本地文件正文展开为内联 `template` 并移除 `templateFileId`，纯内联 `template` 原样保留；引用文件缺失、非本地、嵌套或展开后超过内联模板 1 MiB 上限时明确失败（失效/远程 422，超限 507），错误不回显模板内容或内部 ID，且导出不修改源资源。克隆仍保留站内 `templateFileId` 关联（不展开）。重建方式：把 `resource.name` 改为新名称后 POST 原生 `/api/v1/{subscriptions|files|collections}`；无独立导入端点。
+- **下载文件敏感内容提醒**：单资源配置 JSON、各类导出文件、整站快照与备份下载都包含订阅 URL、请求头、脚本/模板、正文或凭据等敏感配置；仅主管理员可调用/下载（备份区已提示包含凭据），下载后须按敏感数据保管，不要提交到仓库、粘贴到公共渠道或分享给不受信设备。克隆/导出不改变既有旧链接、个人链接或授权核销逻辑。
+
+### 客户端弹窗四个开关语义、适用目标与上限
+
+客户端列表（`clientDialog`）顶部 4 个复选项每次打开重置为默认：仅「在网页中预览」开启，其余三项关闭；不写入浏览器存储。前三项作为查询参数按固定顺序追加（`includeUnsupportedProxy=true`、`prettyYaml=true`、`noFlow=true`），默认全部省略；参数为真值语义（存在非空值即启用，如 `noFlow=` 关闭、`noFlow=false` 启用、`pretty-yaml` 为别名；工作台发送 `=true`）。
+
+| 开关（界面标签） | 查询参数 | 语义 | 适用目标 | 上限/边界 |
+|---|---|---|---|---|
+| 含不支持的协议 | `includeUnsupportedProxy=true` | 显式包含目标无映射但可安全省略提示字段的节点；不伪造协议、不静默丢弃节点、不放宽安全字段校验 | Surfboard、Quantumult X、Surge Mac（省略提示字段后输出节点行）；Clash/Mihomo/Stash/JSON 默认原样保留（启用后逐字节不变）；Surge/Loon/Egern/URI/Base64/Shadowrocket/sing-box/V2Ray 仍返回 422 | 仅省略该目标对该协议既不支持也不输出的提示字段：Surfboard 省略 `packet-encoding`、`client-fingerprint`、`up`（`tfo` 在 Surfboard 的 trojan/anytls 中已支持并默认输出，不得省略）；Quantumult X 可省略 `packet-encoding`、`client-fingerprint`、`up`；Surge Mac 可省略 `packet-encoding`、`up`；`reality-opts`、`grpc-opts`、`ws-opts`、`tls`、`skip-cert-verify`、`flow`、`cipher`、`uuid`、密码等语义/安全字段永不省略；无法表达的目标固定分类 `unsupported_proxy_not_includable`（已知协议字段错误仍 `field_or_protocol_unsupported`），不产出内容 |
+| 更易读的 YAML | `prettyYaml=true`（别名 `pretty-yaml`） | YAML 目标由默认 4 空格块缩进改为 2 空格块缩进，键顺序与取值不变、语义等价 | Clash/Mihomo/Stash（nodes 与 profile）与 Egern；JSON/URI/INI 目标不受影响 | 仅影响 YAML 排版；输出缓存键按选项隔离，默认（不勾选）输出逐字节不变 |
+| 不查询订阅流量信息 | `noFlow=true` | 不查询流量、不输出 `Subscription-Userinfo`；`/api/v1/sub/flow/<name>` 带真值 `noFlow` 返回 400 `NO_FLOW_INFO` | 全部导出路径（管理导出、`check=1`、组合、个人链接、命名分享、短链、旧兼容下载）；文件资源忽略渲染效果 | 默认关闭；与默认导出缓存隔离；开启后工作台不展示流量/到期头，需要时单独查询流量接口 |
+| 在网页中预览 | 非查询参数（仅前端） | 勾选时行「查看」走管理 GET `...&check=1` 并打开预览；取消勾选时行「查看」改为管理 GET 下载当前客户端导出文件，不发 `check=1`、不发个人链接、不核销授权 | 订阅与组合客户端列表 | 默认开启；每次打开重置；仅改变前端动作，不改变服务端契约 |
+
+- 兼容检查失败分类为固定安全集合；`unsupported_proxy_not_includable` 使用固定中文 message（“该目标无法保留不支持的协议或字段，未生成任何输出”），不回显节点名、口令或 URL；不得提示“已自动修复”。
+- 个人长期链接查询白名单放行单值 `includeUnsupportedProxy`、`prettyYaml`/`pretty-yaml`、`noFlow`；仍拒绝 `check/refresh/noCache/name/url/content/$options`、`format=profile`、重复值与未知参数（400，不记录输入）；个人链接不核销授权，旧分享/短链每次 GET 仍原子核销 1 次并更新 `lastUsedAt`。旧链接、个人权限逻辑与单机约束保持不变。
+
+### 维护测试命令
+
+```bash
+go test -race ./internal/server -run 'TestResourceClone|TestExportOptions40|TestExportOptions41'
+go test -race ./internal/manager -run 'TestExportOptions'
+go test -race ./internal/subscription -run 'TestExportOptions'
+go test -race ./internal/studio -run 'TestCompact40|TestStudio35|TestStudio32|TestStepoutQR'
+```
 
 ## 通行密钥与版本比较
 

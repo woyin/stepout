@@ -128,42 +128,42 @@ func (h *Handler) collectionDownload(w http.ResponseWriter, r *http.Request, p [
 		h.subStoreFailure(w, ErrNotFound)
 		return
 	}
-	target, format, check, ok := h.parseCollectionMode(w, r, p)
+	target, format, check, opts, ok := h.parseCollectionMode(w, r, p)
 	if !ok {
 		return
 	}
 	if check {
-		h.checkCollectionExport(w, r, g, target, format)
+		h.checkCollectionExport(w, r, g, target, format, opts)
 		return
 	}
-	h.serveCollectionExport(w, r, g, target, format)
+	h.serveCollectionExport(w, r, g, target, format, opts)
 }
 
 // parseCollectionMode 解析组合下载的检查权限、目标与格式，失败时写兼容错误响应。
-func (h *Handler) parseCollectionMode(w http.ResponseWriter, r *http.Request, p []string) (string, string, bool, bool) {
+func (h *Handler) parseCollectionMode(w http.ResponseWriter, r *http.Request, p []string) (string, string, bool, exportOptions, bool) {
 	check, checkErr := parseCheckQuery(r)
 	if checkErr != nil {
 		h.subStoreFailure(w, errSubStoreUnsupported)
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
 	if check && !managementExportAllowed(r.Context()) {
 		h.subStoreFailure(w, errSubStoreUnsupported)
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
 	target, format, modeErr := resolveDownloadMode(r, p, "collections")
 	if modeErr != nil {
 		if check {
 			h.writeExportCheckFail(w, modeErr.code)
-			return "", "", false, false
+			return "", "", false, exportOptions{}, false
 		}
 		h.subStoreFailure(w, errSubStoreUnsupported)
-		return "", "", false, false
+		return "", "", false, exportOptions{}, false
 	}
-	return target, format, check, true
+	return target, format, check, parseExportOptions(r.URL.Query()), true
 }
 
 // serveCollectionExport 在重型额度内聚合渲染并流式写出组合导出结果。
-func (h *Handler) serveCollectionExport(w http.ResponseWriter, r *http.Request, g groups.Group, target, format string) {
+func (h *Handler) serveCollectionExport(w http.ResponseWriter, r *http.Request, g groups.Group, target, format string, opts exportOptions) {
 	req, release, ok := h.acquire(w, r)
 	if !ok {
 		return
@@ -174,7 +174,7 @@ func (h *Handler) serveCollectionExport(w http.ResponseWriter, r *http.Request, 
 		h.exportError(w, err)
 		return
 	}
-	rd, err := h.render(Record{}, nodes, collectionRenderKey(g.Name, target, format), target, format)
+	rd, err := h.renderWith(Record{}, nodes, collectionRenderKey(g.Name, target, format, opts), target, format, opts)
 	if err != nil {
 		h.exportError(w, err)
 		return
@@ -189,7 +189,7 @@ func resolveDownloadMode(r *http.Request, p []string, kind string) (string, stri
 	return resolveExportMode(kind, rawTarget, rawFormat, r.UserAgent(), true, true)
 }
 
-// collectionRenderKey 把解析后的目标与格式纳入组合渲染工作区键，避免并发串味。
-func collectionRenderKey(name, target, format string) string {
-	return "collection:" + digest(name+"\x00"+target+"\x00"+format)
+// collectionRenderKey 把解析后的目标、格式与导出选项纳入组合渲染工作区键，避免并发串味。
+func collectionRenderKey(name, target, format string, options ...exportOptions) string {
+	return "collection:" + digest(name+"\x00"+target+"\x00"+format+exportOptionsArgument(options).keySuffix())
 }

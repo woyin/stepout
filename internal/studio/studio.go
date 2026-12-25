@@ -24,6 +24,9 @@ var qrJS []byte
 //go:embed favicon.svg
 var faviconSVG []byte
 
+//go:embed icons.svg
+var iconsSVG []byte
+
 // staticAsset 描述一个工作台静态资源的响应内容与媒体类型。
 type staticAsset struct {
 	body        []byte
@@ -65,6 +68,8 @@ func assetFor(path string) (staticAsset, bool) {
 		return staticAsset{body: qrJS, contentType: "text/javascript; charset=utf-8"}, true
 	case "/studio/favicon.svg":
 		return staticAsset{body: faviconSVG, contentType: "image/svg+xml; charset=utf-8"}, true
+	case "/studio/icons.svg":
+		return staticAsset{body: iconsSVG, contentType: "image/svg+xml; charset=utf-8"}, true
 	default:
 		return staticAsset{}, false
 	}

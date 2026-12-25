@@ -327,7 +327,7 @@ func (h *Handler) refreshResource(ctx context.Context, r Record) error {
 			f.err = err
 			return err
 		}
-		rd, _, err := h.export(ctx, r, target, true)
+		rd, _, err := h.export(ctx, r, target, true, exportFormatLegacy, exportOptions{})
 		closeBody(rd)
 		if err != nil {
 			f.err = errors.Join(f.err, err)

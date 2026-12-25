@@ -37,7 +37,7 @@ func TestWarmExportDoesNotWaitForConversionSlots(t *testing.T) {
 	h := newTestHandler(t, nil)
 	id := create(t, h, "files", Spec{Name: "warm", Source: "local", Content: "cached text"})
 	r, _ := h.store.Get("files", id)
-	rd, _, err := h.export(context.Background(), r, "text", false)
+	rd, _, err := h.export(context.Background(), r, "text", false, exportFormatLegacy, exportOptions{})
 	closeBody(rd)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestMetadataIndexAndCacheNeverReadLargeBodyOnHit(t *testing.T) {
 	h := newTestHandler(t, nil)
 	id := create(t, h, "files", Spec{Name: "indexed", Source: "local", Content: strings.Repeat("x", 1<<20)})
 	record, _ := h.store.Get("files", id)
-	rd, _, err := h.export(context.Background(), record, "text", false)
+	rd, _, err := h.export(context.Background(), record, "text", false, exportFormatLegacy, exportOptions{})
 	closeBody(rd)
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestIndexedShareRevocationWhileAllConversionsBusy(t *testing.T) {
 	id := create(t, h, "files", Spec{Name: "f", Source: "local", Content: "value"})
 	path := issue(t, h, "files", id)
 	record, _ := h.store.Get("files", id)
-	rd, _, err := h.export(context.Background(), record, "text", false)
+	rd, _, err := h.export(context.Background(), record, "text", false, exportFormatLegacy, exportOptions{})
 	closeBody(rd)
 	if err != nil {
 		t.Fatal(err)
@@ -200,13 +200,13 @@ func TestOverlappingTargetsShareOnlyActivePreparedNodes(t *testing.T) {
 	record, _ := h.store.Get("subscriptions", id)
 	results := make(chan error, 2)
 	go func() {
-		rd, _, err := h.export(context.Background(), record, "loon", false)
+		rd, _, err := h.export(context.Background(), record, "loon", false, exportFormatLegacy, exportOptions{})
 		closeBody(rd)
 		results <- err
 	}()
 	<-entered
 	go func() {
-		rd, _, err := h.export(context.Background(), record, "egern", false)
+		rd, _, err := h.export(context.Background(), record, "egern", false, exportFormatLegacy, exportOptions{})
 		closeBody(rd)
 		results <- err
 	}()
@@ -245,7 +245,7 @@ func TestOverlappingTargetsShareOnlyActivePreparedNodes(t *testing.T) {
 	if left != 0 {
 		t.Fatal("nodes retained after task")
 	}
-	rd, _, err := h.export(context.Background(), record, "shadowrocket", false)
+	rd, _, err := h.export(context.Background(), record, "shadowrocket", false, exportFormatLegacy, exportOptions{})
 	closeBody(rd)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func TestCancelledWarmReadAndStreamBackpressureReleasePermits(t *testing.T) {
 	h := newTestHandler(t, nil)
 	id := create(t, h, "files", Spec{Name: "f", Source: "local", Content: "warm"})
 	r, _ := h.store.Get("files", id)
-	rd, _, err := h.export(context.Background(), r, "text", false)
+	rd, _, err := h.export(context.Background(), r, "text", false, exportFormatLegacy, exportOptions{})
 	closeBody(rd)
 	if err != nil {
 		t.Fatal(err)

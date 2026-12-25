@@ -37,7 +37,7 @@ var extraRenderers = map[string]func([]Node) ([]byte, error){
 
 // WriteExtraNodes 为 Surfboard、Quantumult X、Surge Mac 与 V2Ray 输出纯节点文本。
 // 目标仅接受规范小写值 surfboard/quantumultx/surgemac/v2ray，输出不含完整配置段落。
-func WriteExtraNodes(w io.Writer, nodes []Node, target string) error {
+func WriteExtraNodes(w io.Writer, nodes []Node, target string, options ...ExportOptions) error {
 	if w == nil {
 		return errors.New("writer must not be nil")
 	}
@@ -50,6 +50,13 @@ func WriteExtraNodes(w io.Writer, nodes []Node, target string) error {
 		return err
 	}
 	data, err := render(prepared)
+	if err != nil && exportOptionsArgument(options).IncludeUnsupportedProxy {
+		// 优先保留严格原转换结果；仅当严格渲染失败时才针对具体目标与协议
+		// 省略确实无法表达的提示字段后重试，目标已支持的字段始终保留。
+		if retried, retryErr := render(omitUnsupportedHints(prepared, target)); retryErr == nil {
+			return writeExtraOutput(w, retried)
+		}
+	}
 	if err != nil {
 		return err
 	}

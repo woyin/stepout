@@ -141,14 +141,18 @@ func TestStudio35DOMAndAssetContract(t *testing.T) {
 		}
 	}
 	// 卡片精简后仍保留全部旧能力与统一主体交互。
+	frameBody := studio32ExtractFunction(t, script, "buildCardFrame")
+	if !strings.Contains(frameBody, "bindCardMain") {
+		t.Fatal("卡片骨架必须绑定统一主体交互 bindCardMain")
+	}
 	stackBody := studio32ExtractFunction(t, script, "createSubscriptionCard")
-	for _, want := range []string{"bindCardMain", "copyGenericLink", "openEditor('subscriptions'", "refreshResource('subscriptions'", "openExport(", "openPreview(", "openNodes(", "openVersions(", "openFlow(", "openShare(", "confirmDeleteResource("} {
+	for _, want := range []string{"buildCardFrame", "copyGenericLink", "openEditor('subscriptions'", "refreshResource('subscriptions'", "openExport(", "openPreview(", "openNodes(", "openVersions(", "openFlow(", "openShare(", "confirmDeleteResource("} {
 		if !strings.Contains(stackBody, want) {
 			t.Fatalf("订阅卡片缺少能力或统一交互 %q", want)
 		}
 	}
 	colBody := studio32ExtractFunction(t, script, "createCollectionCard")
-	for _, want := range []string{"bindCardMain", "copyGenericLink", "openCollectionEditor(", "openExport(", "openPreview(", "openShare(", "confirmDeleteCollection("} {
+	for _, want := range []string{"buildCardFrame", "copyGenericLink", "openCollectionEditor(", "openExport(", "openPreview(", "openShare(", "confirmDeleteCollection("} {
 		if !strings.Contains(colBody, want) {
 			t.Fatalf("组合卡片缺少能力或统一交互 %q", want)
 		}
@@ -291,7 +295,7 @@ func TestStudio35ClientInteractionGoja(t *testing.T) {
 	if _, err := vm.RunString(studio35ClientPreamble()); err != nil {
 		t.Fatalf("初始化客户端桩失败: %v", err)
 	}
-	studio35LoadFunctions(t, vm, script, "personalLinkBody", "exportApplySelection", "personalLinkURL", "requestPersonalLink", "copyClientLink", "copyGenericLink", "toggleClientQr", "clearClientQr", "viewClient", "openClientList")
+	studio35LoadFunctions(t, vm, script, "personalLinkBody", "exportApplySelection", "personalLinkURL", "requestPersonalLink", "copyClientLink", "copyGenericLink", "toggleClientQr", "clearClientQr", "viewClient", "openClientList", "clientOptionExtras", "appendQuery", "clientLinkURL", "clientWebPreviewEnabled", "resetClientOptions", "setClientMode")
 	// 打开客户端列表本身不发起任何请求：直接调用 openClientList 场景另测（下面调用）。
 	if _, err := vm.RunString("openClientList({kind:'subscriptions', id:'s1', name:'合成订阅'})"); err != nil {
 		t.Fatalf("openClientList 调用失败: %v", err)
