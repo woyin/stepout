@@ -184,7 +184,7 @@ func validScopedRecordFields(rec scopedTokenRecord) bool {
 	if rec.ID == "" || rec.Digest == "" || rec.KeyDigest == "" {
 		return false
 	}
-	if rec.Role != sessionRoleMain && rec.Role != sessionRoleSubstore {
+	if rec.Role != sessionRoleMain {
 		return false
 	}
 	if !validScopedName(rec.Name) || !validScopedKind(rec.Kind) || !validScopedPermission(rec.Permission) {

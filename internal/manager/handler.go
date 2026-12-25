@@ -169,7 +169,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", strictContentSecurityPolicy)
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) > 0 && parts[0] == "share" {
 		h.routeShare(w, r, parts)
@@ -205,12 +205,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 {
-		if r.Method != http.MethodGet {
-			h.method(w)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, managementPage)
+		h.redirectLegacyPage(w, r)
 		return
 	}
 	if len(parts) < 4 || parts[2] != "api" {
@@ -365,6 +360,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.method(w)
 	}
 }
+
+// strictContentSecurityPolicy 是管理接口与旧入口重定向共用的严格 CSP，不再允许内联脚本或样式。
+const strictContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// redirectLegacyPage 把旧 /manage/<key>/ 书签固定跳到同源工作台，不携带密钥或查询串，也不读取请求主机。
+func (h *Handler) redirectLegacyPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.method(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Location", "/studio/")
+	w.WriteHeader(http.StatusTemporaryRedirect)
+}
+
 func publicRecord(r Record) any {
 	return struct {
 		Version   string    `json:"version"`

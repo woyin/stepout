@@ -45,34 +45,52 @@ func ask(t *testing.T, h http.Handler, host, method, path, key, body string, cod
 	return w.Body.String()
 }
 
-// TestRemovedLookup 验证两个空间均不再提供归属查询，已有页面地址仍可直接打开。
+// TestRemovedLookup 验证管理域根跳转工作台、旧页仍可打开且归属查询与旧空间接口均返回 404。
 func TestRemovedLookup(t *testing.T) {
 	s := openApp(t, managerConfig(t))
-	ask(t, s, adminSite, "GET", "/", "", "", http.StatusOK)
-	ask(t, s, adminSite, "GET", "/manage/"+managerTestKey+"/", "", "", http.StatusOK)
-	for _, key := range []string{managerTestKey, altKey} {
-		ask(t, s, adminSite, "POST", "/api/v1/geo-lookup", key, `{"ip":"192.0.2.1"}`, http.StatusNotFound)
+	ask(t, s, adminSite, "GET", "/studio/", "", "", http.StatusOK)
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Host = adminSite
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/studio/" {
+		t.Fatalf("admin root redirect status=%d location=%q", w.Code, w.Header().Get("Location"))
 	}
+	legacyPage := httptest.NewRecorder()
+	pageReq := httptest.NewRequest("GET", "/manage/"+managerTestKey+"/", nil)
+	pageReq.Host = adminSite
+	s.ServeHTTP(legacyPage, pageReq)
+	if legacyPage.Code != http.StatusTemporaryRedirect || legacyPage.Header().Get("Location") != "/studio/" {
+		t.Fatalf("legacy management page redirect status=%d location=%q", legacyPage.Code, legacyPage.Header().Get("Location"))
+	}
+	ask(t, s, adminSite, "POST", "/api/v1/geo-lookup", managerTestKey, `{"ip":"192.0.2.1"}`, http.StatusNotFound)
+	ask(t, s, adminSite, "POST", "/api/v1/geo-lookup", altKey, `{"ip":"192.0.2.1"}`, http.StatusUnauthorized)
+	ask(t, s, adminSite, "GET", "/api/v1/spaces", managerTestKey, "", http.StatusNotFound)
+	ask(t, s, adminSite, "PUT", "/api/v1/spaces/substore", managerTestKey, `{"rotate":true}`, http.StatusNotFound)
 }
 
+// TestStepoutIsolatesSites 验证统一存储下管理域、旧域与 Hub 域的路由和凭据边界。
 func TestStepoutIsolatesSites(t *testing.T) {
 	s := openApp(t, managerConfig(t))
 	ask(t, s, adminSite, "GET", "/studio/", "", "", 200)
 	ask(t, s, adminSite, "GET", "/api/v1/files", "bad", "", 401)
 	ask(t, s, hubSite, "GET", "/api/v1/files", managerTestKey, "", 404)
-	for _, pair := range [][2]string{{subSite, altKey}, {hubSite, managerTestKey}} {
-		host, key := pair[0], pair[1]
-		ask(t, s, host, "POST", "/"+key+"/api/files", "", `{"name":"same","source":"local","content":"`+host+`"}`, 201)
-	}
+	ask(t, s, hubSite, "POST", "/"+managerTestKey+"/api/files", "", `{"name":"hub-file","source":"local","content":"hub"}`, 404)
+	ask(t, s, hubSite, "GET", "/manage/"+managerTestKey+"/api/subscriptions", managerTestKey, "", 404)
+	ask(t, s, hubSite, "GET", "/share/s/alias/token", "", "", 404)
+	ask(t, s, hubSite, "GET", "/studio/", "", "", 404)
+	// 旧 Backend 密钥只在旧域旧业务入口生效，写入结果对工作台可见。
+	ask(t, s, subSite, "POST", "/"+altKey+"/api/files", "", `{"name":"same","source":"local","content":"legacy-body"}`, 201)
 	ask(t, s, subSite, "GET", "/"+managerTestKey+"/api/files", "", "", 404)
-	ask(t, s, hubSite, "GET", "/"+altKey+"/api/files", "", "", 404)
-	for _, pair := range [][2]string{{subSite, altKey}, {hubSite, managerTestKey}} {
-		if ask(t, s, pair[0], "GET", "/"+pair[1]+"/api/file/same", "", "", 200) != pair[0] {
-			t.Fatal("wrong resource")
-		}
-		if !strings.Contains(ask(t, s, adminSite, "GET", "/api/v1/files", pair[1], "", 200), "same") {
-			t.Fatal("invisible")
-		}
+	ask(t, s, subSite, "GET", "/api/v1/subscriptions", managerTestKey, "", 404)
+	ask(t, s, subSite, "GET", "/studio/", "", "", 404)
+	ask(t, s, adminSite, "GET", "/api/v1/files", altKey, "", 401)
+	ask(t, s, adminSite, "GET", "/"+altKey+"/api/file/same", "", "", 404)
+	if !strings.Contains(ask(t, s, adminSite, "GET", "/api/v1/files", managerTestKey, "", 200), "same") {
+		t.Fatal("legacy compat write invisible in single store")
+	}
+	if got := ask(t, s, subSite, "GET", "/"+altKey+"/api/file/same", "", "", 200); got != "legacy-body" {
+		t.Fatalf("legacy alias read=%q", got)
 	}
 }
 func TestStepoutPublish(t *testing.T) {
@@ -80,7 +98,7 @@ func TestStepoutPublish(t *testing.T) {
 	s := openApp(t, c)
 	base := "/" + altKey + "/api/"
 	spec := `{"name":"one","source":"local","content":"trojan://test@a.example:443#alpha","script":"function operator(xs){xs[0].name='renamed';return xs}","template":"rules: [MATCH,DIRECT]"}`
-	ask(t, s, adminSite, "POST", "/api/v1/subscriptions", altKey, spec, 201)
+	ask(t, s, adminSite, "POST", "/api/v1/subscriptions", managerTestKey, spec, 201)
 	ask(t, s, subSite, "POST", base+"collections", "", `{"name":"merged","subscriptions":["one"]}`, 201)
 	for _, url := range []string{"/download/one/mihomo", "/download/collection/merged?target=clash"} {
 		out := ask(t, s, subSite, "GET", "/"+altKey+url, "", "", 200)

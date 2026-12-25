@@ -65,8 +65,8 @@ func hdViews(t *testing.T, rec *httptest.ResponseRecorder) []struct {
 	return out
 }
 
-// TestHealthDeviceServerLifecycleAndSpaceIsolation 验证真实服务上的签发、上报、查看、撤销与空间隔离。
-func TestHealthDeviceServerLifecycleAndSpaceIsolation(t *testing.T) {
+// TestHealthDeviceServerLifecycleAndSingleStore 验证单一设备存储下的签发、上报、查看、撤销与凭据隔离。
+func TestHealthDeviceServerLifecycleAndSingleStore(t *testing.T) {
 	s := openApp(t, managerConfig(t))
 	if rec := hdDo(t, s, http.MethodGet, "/api/v1/health-devices", "", nil, ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("unauth admin list must be 401: %d %s", rec.Code, rec.Body.String())
@@ -74,13 +74,13 @@ func TestHealthDeviceServerLifecycleAndSpaceIsolation(t *testing.T) {
 	id, token := hdIssueDevice(t, s, managerTestKey, nil, "laptop")
 	views := hdViews(t, hdDo(t, s, http.MethodGet, "/api/v1/health-devices", managerTestKey, nil, ""))
 	if len(views) != 1 || views[0].ID != id || views[0].Name != "laptop" {
-		t.Fatalf("unexpected main list: %+v", views)
+		t.Fatalf("unexpected single store list: %+v", views)
 	}
 	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", token, nil, `{"ok":true,"latencyMs":10}`); rec.Code != http.StatusOK {
-		t.Fatalf("main report: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("device report: %d %s", rec.Code, rec.Body.String())
 	}
 	if got := hdViews(t, hdDo(t, s, http.MethodGet, "/api/v1/health-devices", managerTestKey, nil, "")); got[0].Checks != 1 {
-		t.Fatalf("main checks not recorded: %+v", got)
+		t.Fatalf("checks not recorded: %+v", got)
 	}
 	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", managerTestKey, nil, `{"ok":true,"latencyMs":10}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("admin bearer must not replace device token: %d %s", rec.Code, rec.Body.String())
@@ -95,25 +95,32 @@ func TestHealthDeviceServerLifecycleAndSpaceIsolation(t *testing.T) {
 		t.Fatalf("session cookie must not replace device token: %d %s", rec.Code, rec.Body.String())
 	}
 	subHeaders := map[string]string{"X-Stepout-Space": "substore"}
-	subID, subToken := hdIssueDevice(t, s, managerTestKey, subHeaders, "sub-device")
-	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", token, subHeaders, `{"ok":true,"latencyMs":5}`); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("main token must not report to substore: %d %s", rec.Code, rec.Body.String())
+	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-devices", managerTestKey, subHeaders, `{"name":"sub-device"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("space header must be rejected: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", subToken, subHeaders, `{"ok":true,"latencyMs":5}`); rec.Code != http.StatusOK {
-		t.Fatalf("sub report: %d %s", rec.Code, rec.Body.String())
+	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", token, subHeaders, `{"ok":true,"latencyMs":5}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("space header report must be rejected: %d %s", rec.Code, rec.Body.String())
 	}
-	subViews := hdViews(t, hdDo(t, s, http.MethodGet, "/api/v1/health-devices", managerTestKey, subHeaders, ""))
-	if len(subViews) != 1 || subViews[0].ID != subID || subViews[0].Name != "sub-device" || subViews[0].Checks != 1 {
-		t.Fatalf("unexpected substore list: %+v", subViews)
+	secondID, secondToken := hdIssueDevice(t, s, managerTestKey, nil, "tablet")
+	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", secondToken, nil, `{"ok":true,"latencyMs":5}`); rec.Code != http.StatusOK {
+		t.Fatalf("second device report: %d %s", rec.Code, rec.Body.String())
 	}
-	if got := hdViews(t, hdDo(t, s, http.MethodGet, "/api/v1/health-devices", managerTestKey, nil, "")); len(got) != 1 || got[0].ID != id {
-		t.Fatalf("main list contaminated: %+v", got)
+	all := hdViews(t, hdDo(t, s, http.MethodGet, "/api/v1/health-devices", managerTestKey, nil, ""))
+	seen := map[string]bool{}
+	for _, view := range all {
+		seen[view.ID] = true
+	}
+	if len(all) != 2 || !seen[id] || !seen[secondID] {
+		t.Fatalf("single store device list mismatch: %+v", all)
 	}
 	if rec := hdDo(t, s, http.MethodDelete, "/api/v1/health-devices/"+id, managerTestKey, nil, ""); rec.Code != http.StatusOK {
 		t.Fatalf("revoke: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", token, nil, `{"ok":true,"latencyMs":10}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked token must fail: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := hdDo(t, s, http.MethodPost, "/api/v1/health-report", secondToken, nil, `{"ok":true,"latencyMs":5}`); rec.Code != http.StatusOK {
+		t.Fatalf("unrelated device token affected: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

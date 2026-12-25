@@ -258,21 +258,6 @@ code {
   font-size: 13px;
 }
 
-.auth-footer {
-  margin-top: 20px;
-  text-align: center;
-}
-
-.text-link {
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.text-link:hover {
-  text-decoration: underline;
-}
-
 /* 主工作台布局 */
 .topbar {
   position: sticky;
@@ -1124,25 +1109,7 @@ code {
 }
 
 
-/* 工作空间切换与扩展视图 */
-.space-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.space-status {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 12px;
-}
-
+/* 扩展视图 */
 .view {
   min-width: 0;
 }

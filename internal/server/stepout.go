@@ -1,45 +1,32 @@
 package server
 
 import (
-	"errors"
 	"github.com/script-hub-org/script-hub/internal/manager"
 	"github.com/script-hub-org/script-hub/internal/studio"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strings"
 )
 
-// configureStores 让旧站各自保留密钥和资源，冷转换共用同一个额度。
-func (s *Server) configureStores(cfg manager.Config) error {
+// configureStore 为统一架构建立唯一管理器、业务数据根与调度器，旧密钥只作兼容别名。
+func (s *Server) configureStore(cfg manager.Config) error {
 	if cfg.Concurrency == 1 && cap(s.conversions) == 1 {
 		cfg.Gate = s.conversions
 	}
-	root := cfg.DataDir
-	cfg.DataDir = filepath.Join(root, "main")
-	var err error
+	root, err := resolveBusinessRoot(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	state, err := loadBackendState(s.cfg)
+	if err != nil {
+		return err
+	}
+	cfg.DataDir = root
 	s.management, err = manager.New(cfg)
 	if err != nil {
 		return err
 	}
-	key, host, err := loadSpaceSettings(s.cfg)
-	if err != nil {
-		return err
-	}
-	s.setSpaceState(key, host, nil)
-	if key == "" {
-		return nil
-	}
-	if cfg.BackendKey == key || host == "" || s.cfg.StudioHost == host {
-		return errors.New("Sub-Store requires a distinct key and host")
-	}
-	cfg.BackendKey = key
-	cfg.DataDir = filepath.Join(root, "substore")
-	secondary, err := manager.New(cfg)
-	if err != nil {
-		return err
-	}
-	s.setSpaceState(key, host, secondary)
+	s.setBackendState(state)
 	return nil
 }
 
@@ -50,19 +37,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.router.ServeHTTP(w, r)
 		return
 	}
-	_, subHost, secondary := s.spaceSnapshot()
-	if secondary != nil && host == subHost {
-		secondary.ServeHTTP(w, r)
-		return
-	}
-	if s.allowStudio(host) && s.studioRoute(w, r) {
-		return
-	}
-	if s.rejectHub(host) {
+	switch s.classifyHost(host) {
+	case hostStudio:
+		if s.studioRoute(w, r) {
+			return
+		}
+		if r.URL.Path == "/" {
+			redirectStudioRoot(w, r)
+			return
+		}
+		s.router.ServeHTTP(w, r)
+	case hostLegacy:
+		s.serveLegacyHost(w, r)
+	case hostHub:
+		s.serveHubHost(w, r)
+	default:
 		http.NotFound(w, r)
-		return
 	}
-	s.router.ServeHTTP(w, r)
 }
 
 // requestHost 规范化请求主机名并去掉端口。
@@ -74,21 +65,11 @@ func requestHost(raw string) string {
 	return strings.ToLower(host)
 }
 
-// allowStudio 判断当前主机是否允许访问工作台入口。
-func (s *Server) allowStudio(host string) bool {
-	return s.cfg.StudioHost == "" || host == s.cfg.StudioHost
-}
-
-// rejectHub 判断主机名是否被允许访问主站路由。
-func (s *Server) rejectHub(host string) bool {
-	return s.cfg.HubHost != "" && host != s.cfg.HubHost && host != s.cfg.StudioHost
-}
-
-// studioRoute 仅从授权头选取资源命名空间，不将密钥写入浏览器地址栏。
+// studioRoute 仅从授权头选取资源凭据，不将密钥写入浏览器地址栏。
 func (s *Server) studioRoute(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case r.URL.Path == "/studio":
-		http.Redirect(w, r, "/studio/", http.StatusTemporaryRedirect)
+		redirectStudioRoot(w, r)
 	case strings.HasPrefix(r.URL.Path, "/studio/"):
 		studio.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/"):
@@ -99,9 +80,21 @@ func (s *Server) studioRoute(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// rejectSpaceHeader 拒绝统一架构下已废弃的空间选择头，避免任何命名空间歧义或越权。
+func rejectSpaceHeader(w http.ResponseWriter, r *http.Request) bool {
+	if len(r.Header.Values(healthSpaceHeader)) == 0 {
+		return false
+	}
+	http.Error(w, "space header not supported", http.StatusBadRequest)
+	return true
+}
+
 // privateAPI 拒绝来自其他域的管理请求，先分发认证接口再校验凭证。
 func (s *Server) privateAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if rejectSpaceHeader(w, r) {
+		return
+	}
 	if s.handleAuthRoute(w, r) {
 		return
 	}
@@ -120,32 +113,16 @@ func (s *Server) privateAPI(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
 
-// handleMainPrivate 处理主管理员的子站命名空间路由与空间配置接口。
-func (s *Server) handleMainPrivate(w http.ResponseWriter, r *http.Request) bool {
+// handleAdminPrivate 处理唯一主管理域的后台路由、Backend 凭据与自动化令牌接口。
+func (s *Server) handleAdminPrivate(w http.ResponseWriter, r *http.Request) bool {
 	if isPasskeyPath(r.URL.Path) {
-		if r.Header.Get("X-Stepout-Space") != "" {
-			http.NotFound(w, r)
-			return true
-		}
 		s.handlePasskeyAdmin(w, r)
 		return true
 	}
-	if r.Header.Get("X-Stepout-Space") == "substore" {
-		_, _, secondary := s.spaceSnapshot()
-		if secondary == nil {
-			http.NotFound(w, r)
-			return true
-		}
-		if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
-			return true
-		}
-		secondary.Studio(w, r)
+	if s.handleBackendRoute(w, r) {
 		return true
 	}
 	if s.handleScopedAdmin(w, r, sessionRoleMain) {
-		return true
-	}
-	if s.handleSpaces(w, r) {
 		return true
 	}
 	if s.management != nil {

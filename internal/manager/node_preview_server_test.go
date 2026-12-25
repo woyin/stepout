@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -326,7 +327,221 @@ func TestNodePreviewMultiSourceAndScript(t *testing.T) {
 	}
 }
 
-// TestNodePreviewNamespaceIsolation 验证主站与子站订阅资源相互隔离。
+// nodesPreviewStartHTTP 以真实 HTTP 监听启动服务器，并返回可重复调用的停止函数以模拟重启。
+func nodesPreviewStartHTTP(t *testing.T, cfg *config.Config) (*httptest.Server, func()) {
+	t.Helper()
+	srv := server.New(cfg)
+	ts := httptest.NewServer(srv)
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		ts.Close()
+		_ = srv.Shutdown(context.Background())
+	}
+	t.Cleanup(stop)
+	return ts, stop
+}
+
+// nodesPreviewHTTPDo 经真实 HTTP 发送保留 Host 与凭据头的请求并返回状态码、正文与响应头。
+func nodesPreviewHTTPDo(t *testing.T, ts *httptest.Server, host, method, path, bearer string, headers map[string]string, body string) (int, string, http.Header) {
+	t.Helper()
+	req, err := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("build request %s %s: %v", method, path, err)
+	}
+	req.Host = host
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("send request %s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read response %s %s: %v", method, path, err)
+	}
+	return resp.StatusCode, string(raw), resp.Header
+}
+
+// nodesPreviewLegacyCreate 经旧兼容入口创建合成订阅资源。
+func nodesPreviewLegacyCreate(t *testing.T, ts *httptest.Server, host, name string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"name": name, "source": "local", "content": previewLocalContent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, host, http.MethodPost, "/"+nodesPreviewSubKey+"/api/subs", "", nil, string(body))
+	if code != http.StatusCreated {
+		t.Fatalf("legacy compat create = %d %s", code, raw)
+	}
+}
+
+// nodesPreviewLegacyListed 校验旧兼容列表成功且包含指定资源名称。
+func nodesPreviewLegacyListed(t *testing.T, ts *httptest.Server, host, name string) {
+	t.Helper()
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/"+nodesPreviewSubKey+"/api/subs", "", nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("legacy compat list = %d %s", code, raw)
+	}
+	var out struct {
+		Status string `json:"status"`
+		Data   []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out.Status != "success" {
+		t.Fatalf("legacy compat list body = %s", raw)
+	}
+	for _, row := range out.Data {
+		if row.Name == name {
+			return
+		}
+	}
+	t.Fatalf("legacy compat list missing %s: %s", name, raw)
+}
+
+// nodesPreviewAdminFindID 在主管理员默认订阅列表中按名称查找资源 ID。
+func nodesPreviewAdminFindID(t *testing.T, ts *httptest.Server, host, name string) string {
+	t.Helper()
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions", nodesPreviewServerKey, nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("admin subscriptions = %d %s", code, raw)
+	}
+	var rows []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+		t.Fatalf("decode subscriptions: %v %s", err, raw)
+	}
+	for _, row := range rows {
+		if row.Name == name {
+			if row.ID == "" {
+				t.Fatalf("empty resource id for %s: %s", name, raw)
+			}
+			return row.ID
+		}
+	}
+	t.Fatalf("resource %s missing from admin default list: %s", name, raw)
+	return ""
+}
+
+// nodesPreviewAssertVisible 校验主管理员默认节点预览可见且节点统计与内容稳定。
+func nodesPreviewAssertVisible(t *testing.T, ts *httptest.Server, host, id string) {
+	t.Helper()
+	code, raw, hdr := nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions/"+id+"/nodes", nodesPreviewServerKey, nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("nodes preview = %d %s", code, raw)
+	}
+	if hdr.Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing no-store: %q", hdr.Get("Cache-Control"))
+	}
+	var out previewResponse
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("decode preview: %v %s", err, raw)
+	}
+	if out.Raw != 3 || out.Final != 3 || out.Total != 3 || len(out.Nodes) != 3 || out.Nodes[0].Name != "US rate:2.5x" {
+		t.Fatalf("unexpected preview: %+v", out)
+	}
+}
+
+// nodesPreviewAssertSpaceRejected 校验伪造空间头在真实路由上被统一拒绝。
+func nodesPreviewAssertSpaceRejected(t *testing.T, ts *httptest.Server, host, id string) {
+	t.Helper()
+	for _, space := range []string{"substore", "main", "other"} {
+		code, raw, _ := nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions/"+id+"/nodes",
+			nodesPreviewServerKey, map[string]string{"X-Stepout-Space": space}, "")
+		if code != http.StatusBadRequest {
+			t.Fatalf("space header %q = %d %s", space, code, raw)
+		}
+	}
+}
+
+// nodesPreviewAssertLegacyDenied 校验旧域与旧 Backend Key 均无私有节点预览权限。
+func nodesPreviewAssertLegacyDenied(t *testing.T, ts *httptest.Server, adminHost, legacyHost, id string) {
+	t.Helper()
+	path := "/api/v1/subscriptions/" + id + "/nodes"
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, legacyHost, http.MethodGet, path, nodesPreviewServerKey, nil, "")
+	if code != http.StatusNotFound {
+		t.Fatalf("legacy domain preview = %d %s", code, raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, adminHost, http.MethodGet, path, nodesPreviewSubKey, nil, "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("legacy backend key preview = %d %s", code, raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, legacyHost, http.MethodGet, path, nodesPreviewSubKey, nil, "")
+	if code != http.StatusNotFound {
+		t.Fatalf("legacy domain legacy key preview = %d %s", code, raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, adminHost, http.MethodGet,
+		"/manage/"+nodesPreviewServerKey+"/api/subscriptions/"+id+"/nodes", nodesPreviewServerKey, nil, "")
+	if code != http.StatusNotFound {
+		t.Fatalf("legacy native preview route = %d %s", code, raw)
+	}
+}
+
+// nodesPreviewAssertScopedDenied 校验只读自动化令牌仅能精确读取资源，不能访问节点预览。
+func nodesPreviewAssertScopedDenied(t *testing.T, ts *httptest.Server, host, id string) {
+	t.Helper()
+	body := `{"name":"preview-restricted","kind":"subscriptions","resourceId":"` + id + `","permission":"read","days":1}`
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, host, http.MethodPost, "/api/v1/api-tokens", nodesPreviewServerKey, nil, body)
+	if code != http.StatusCreated {
+		t.Fatalf("issue scoped token = %d %s", code, raw)
+	}
+	var issued struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(raw), &issued); err != nil || issued.Token == "" {
+		t.Fatalf("issue scoped token body = %s", raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions/"+id, issued.Token, nil, "")
+	if code != http.StatusOK {
+		t.Fatalf("scoped exact read = %d %s", code, raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions/"+id+"/nodes", issued.Token, nil, "")
+	if code != http.StatusForbidden {
+		t.Fatalf("scoped preview = %d %s", code, raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, host, http.MethodGet, "/api/v1/subscriptions/"+id+"/nodes", "stp_not_a_real_token", nil, "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("unknown scoped preview = %d %s", code, raw)
+	}
+}
+
+// nodesPreviewAssertShareDenied 校验旧分享令牌不能作为管理 Bearer 访问私有节点预览。
+func nodesPreviewAssertShareDenied(t *testing.T, ts *httptest.Server, adminHost, legacyHost, name string) {
+	t.Helper()
+	body := `{"type":"sub","name":"` + name + `","count":1}`
+	code, raw, _ := nodesPreviewHTTPDo(t, ts, legacyHost, http.MethodPost, "/"+nodesPreviewSubKey+"/api/token", "", nil, body)
+	if code != http.StatusOK {
+		t.Fatalf("issue legacy share token = %d %s", code, raw)
+	}
+	var out struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out.Data.Token == "" {
+		t.Fatalf("legacy share token body = %s", raw)
+	}
+	code, raw, _ = nodesPreviewHTTPDo(t, ts, adminHost, http.MethodGet, "/api/v1/subscriptions", out.Data.Token, nil, "")
+	if code != http.StatusUnauthorized {
+		t.Fatalf("share token admin list = %d %s", code, raw)
+	}
+}
+
+// TestNodePreviewNamespaceIsolation 验证统一单存储下旧兼容创建对主管理员默认可见、重启保持且权限不扩大。
 func TestNodePreviewNamespaceIsolation(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.LoadConfig()
@@ -334,27 +549,26 @@ func TestNodePreviewNamespaceIsolation(t *testing.T) {
 	cfg.ManagerDataDir = filepath.Join(root, "manager")
 	cfg.ManagerBackendKey = nodesPreviewServerKey
 	cfg.SubStoreKey = nodesPreviewSubKey
+	cfg.StudioHost = "studio.example"
 	cfg.SubStoreHost = "sub.example"
-	cfg.StudioHost = ""
-	cfg.HubHost = ""
+	cfg.HubHost = "hub.example"
 	cfg.RefreshJobs = nil
 	cfg.MaxConcurrentConversions = 1
 	cfg.ManagerConcurrency = 1
 	cfg.ManagerMaxQueue = 4
-	srv := server.New(cfg)
-	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
-	mainID := nodesPreviewCreate(t, srv, nodesPreviewServerKey, "", map[string]any{"name": "main", "source": "local", "content": previewLocalContent})
-	subID := nodesPreviewCreate(t, srv, nodesPreviewServerKey, "substore", map[string]any{"name": "sub", "source": "local", "content": previewLocalContent})
-	if rec := nodesPreviewRequest(t, srv, http.MethodGet, "/api/v1/subscriptions/"+mainID+"/nodes", nodesPreviewServerKey, "", nil, ""); rec.Code != http.StatusOK {
-		t.Fatalf("main resource = %d", rec.Code)
-	}
-	if rec := nodesPreviewRequest(t, srv, http.MethodGet, "/api/v1/subscriptions/"+mainID+"/nodes", nodesPreviewServerKey, "substore", nil, ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("main resource leaked to substore = %d", rec.Code)
-	}
-	if rec := nodesPreviewRequest(t, srv, http.MethodGet, "/api/v1/subscriptions/"+subID+"/nodes", nodesPreviewServerKey, "substore", nil, ""); rec.Code != http.StatusOK {
-		t.Fatalf("substore resource = %d", rec.Code)
-	}
-	if rec := nodesPreviewRequest(t, srv, http.MethodGet, "/api/v1/subscriptions/"+subID+"/nodes", nodesPreviewServerKey, "", nil, ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("substore resource leaked to main = %d", rec.Code)
-	}
+	ts, stop := nodesPreviewStartHTTP(t, cfg)
+	const name = "legacy-preview"
+	nodesPreviewLegacyCreate(t, ts, cfg.SubStoreHost, name)
+	nodesPreviewLegacyListed(t, ts, cfg.SubStoreHost, name)
+	id := nodesPreviewAdminFindID(t, ts, cfg.StudioHost, name)
+	nodesPreviewAssertVisible(t, ts, cfg.StudioHost, id)
+	nodesPreviewAssertSpaceRejected(t, ts, cfg.StudioHost, id)
+	nodesPreviewAssertLegacyDenied(t, ts, cfg.StudioHost, cfg.SubStoreHost, id)
+	nodesPreviewAssertScopedDenied(t, ts, cfg.StudioHost, id)
+	nodesPreviewAssertShareDenied(t, ts, cfg.StudioHost, cfg.SubStoreHost, name)
+	stop()
+	ts2, stop2 := nodesPreviewStartHTTP(t, cfg)
+	nodesPreviewLegacyListed(t, ts2, cfg.SubStoreHost, name)
+	nodesPreviewAssertVisible(t, ts2, cfg.StudioHost, id)
+	stop2()
 }

@@ -81,7 +81,7 @@ func TestSessionLoginRememberAndCookieAttributes(t *testing.T) {
 	if delta < 30*24*time.Hour-time.Minute || delta > 30*24*time.Hour+time.Minute {
 		t.Fatalf("unexpected expiry delta %v", delta)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", cookie); got.Code != 200 {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", cookie); got.Code != 200 {
 		t.Fatalf("cookie auth status=%d body=%s", got.Code, got.Body.String())
 	}
 }
@@ -114,18 +114,16 @@ func TestSessionBrowserCookieAndHTTPS(t *testing.T) {
 	}
 }
 
-// TestSessionSubstoreRoleAndSeparation 验证主/子密钥角色区分与跨角色隔离。
-func TestSessionSubstoreRoleAndSeparation(t *testing.T) {
+// TestSessionLegacyKeyAndHeaderIsolation 验证旧 Backend 密钥无法登录、空间头被拒且旧角色会话失效。
+func TestSessionLegacyKeyAndHeaderIsolation(t *testing.T) {
 	s := openApp(t, managerConfig(t))
-	w, subCookie := sessionLogin(t, s, altKey, true)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"role":"substore"`) {
-		t.Fatalf("substore login status=%d body=%s", w.Code, w.Body.String())
+	w, legacyCookie := sessionLogin(t, s, altKey, true)
+	if w.Code != http.StatusUnauthorized || legacyCookie != nil {
+		t.Fatalf("legacy key login status=%d cookie=%v body=%s", w.Code, legacyCookie != nil, w.Body.String())
 	}
-	if got := sessionGet(t, s, "/api/v1/files", "", subCookie); got.Code != 200 {
-		t.Fatalf("substore cookie status=%d body=%s", got.Code, got.Body.String())
-	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", subCookie); got.Code == 200 {
-		t.Fatalf("substore cookie unexpectedly accessed main spaces")
+	legacyRole := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(altKey, sessionRoleSubstore, time.Now().Add(time.Hour).Unix())}
+	if got := sessionGet(t, s, "/api/v1/files", "", legacyRole); got.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy role cookie status=%d body=%s", got.Code, got.Body.String())
 	}
 	_, mainCookie := sessionLogin(t, s, managerTestKey, true)
 	req := httptest.NewRequest("GET", "/api/v1/files", nil)
@@ -134,8 +132,16 @@ func TestSessionSubstoreRoleAndSeparation(t *testing.T) {
 	req.AddCookie(mainCookie)
 	got := httptest.NewRecorder()
 	s.ServeHTTP(got, req)
-	if got.Code != 200 {
-		t.Fatalf("main cookie space switch status=%d", got.Code)
+	if got.Code != http.StatusBadRequest {
+		t.Fatalf("space header status=%d want 400 body=%s", got.Code, got.Body.String())
+	}
+	req = httptest.NewRequest("GET", "/api/v1/files", nil)
+	req.Host = adminSite
+	req.Header.Set("Authorization", "Bearer "+altKey)
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatal("legacy bearer unexpectedly accessed private api")
 	}
 	w, _ = sessionLogin(t, s, "wrong-key-000000000000000000000000000", true)
 	if w.Code != 401 {
@@ -182,11 +188,11 @@ func TestSessionTamperExpiryLogout(t *testing.T) {
 		repl = 'B'
 	}
 	tampered := &http.Cookie{Name: cookie.Name, Value: cookie.Value[:len(cookie.Value)-1] + string(repl)}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", tampered); got.Code != 401 {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", tampered); got.Code != 401 {
 		t.Fatalf("tampered cookie status=%d", got.Code)
 	}
 	expired := signSessionToken(managerTestKey, sessionRoleMain, time.Now().Add(-time.Minute).Unix())
-	if got := sessionGet(t, s, "/api/v1/spaces", "", &http.Cookie{Name: sessionCookieName, Value: expired}); got.Code != 401 {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", &http.Cookie{Name: sessionCookieName, Value: expired}); got.Code != 401 {
 		t.Fatalf("expired cookie status=%d", got.Code)
 	}
 	req := httptest.NewRequest("POST", "/api/v1/auth/logout", nil)
@@ -203,12 +209,17 @@ func TestSessionTamperExpiryLogout(t *testing.T) {
 	}
 }
 
-// TestSessionReuseAfterRestartAndRotation 验证重启复用与密钥轮换失效。
+// TestSessionReuseAfterRestartAndRotation 验证重启复用、旧密钥轮换不影响主会话与主密钥轮换失效。
 func TestSessionReuseAfterRestartAndRotation(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
-	_, mainCookie := sessionLogin(t, s, managerTestKey, true)
-	_, subCookie := sessionLogin(t, s, altKey, true)
+	w, mainCookie := sessionLogin(t, s, managerTestKey, true)
+	if w.Code != 200 || mainCookie == nil {
+		t.Fatalf("login status=%d cookie=%v", w.Code, mainCookie != nil)
+	}
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", mainCookie); got.Code != 200 {
+		t.Fatalf("cookie before restart status=%d", got.Code)
+	}
 	s.Shutdown(context.Background())
 
 	cfg2 := managerConfig(t)
@@ -216,39 +227,43 @@ func TestSessionReuseAfterRestartAndRotation(t *testing.T) {
 	cfg2.CacheDir = cfg.CacheDir
 	cfg2.ManagerBackendKey = cfg.ManagerBackendKey
 	s2 := openApp(t, cfg2)
-	if got := sessionGet(t, s2, "/api/v1/spaces", "", mainCookie); got.Code != 200 {
+	if got := sessionGet(t, s2, "/api/v1/subscriptions", "", mainCookie); got.Code != 200 {
 		t.Fatalf("main cookie after restart status=%d", got.Code)
 	}
-	if got := sessionGet(t, s2, "/api/v1/files", "", subCookie); got.Code != 200 {
-		t.Fatalf("substore cookie after restart status=%d", got.Code)
-	}
-	req := httptest.NewRequest("PUT", "/api/v1/spaces/substore", strings.NewReader(`{"rotate":true}`))
+	req := httptest.NewRequest("PUT", "/api/v1/backend", strings.NewReader(`{"rotate":true}`))
 	req.Host = adminSite
 	req.Header.Set("Authorization", "Bearer "+managerTestKey)
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	s2.ServeHTTP(w, req)
 	if w.Code != 200 {
-		t.Fatalf("rotate status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("rotate backend status=%d body=%s", w.Code, w.Body.String())
 	}
-	if got := sessionGet(t, s2, "/api/v1/files", "", subCookie); got.Code != 401 {
-		t.Fatalf("rotated substore cookie status=%d", got.Code)
+	if got := sessionGet(t, s2, "/api/v1/subscriptions", "", mainCookie); got.Code != 200 {
+		t.Fatalf("main cookie after backend rotation status=%d", got.Code)
 	}
-	if got := sessionGet(t, s2, "/api/v1/spaces", "", mainCookie); got.Code != 200 {
-		t.Fatalf("main cookie after substore rotation status=%d", got.Code)
+	s2.Shutdown(context.Background())
+
+	cfg3 := managerConfig(t)
+	cfg3.ManagerDataDir = cfg.ManagerDataDir
+	cfg3.CacheDir = cfg.CacheDir
+	cfg3.ManagerBackendKey = "rotated-main-key-0123456789abcdefghijklmnop"
+	s3 := openApp(t, cfg3)
+	if got := sessionGet(t, s3, "/api/v1/subscriptions", "", mainCookie); got.Code != 401 {
+		t.Fatalf("main cookie after main key rotation status=%d", got.Code)
 	}
 }
 
-// TestSessionBearerCompatibility 验证 Authorization Bearer 优先且完全兼容。
+// TestSessionBearerCompatibility 验证 Authorization Bearer 优先且旧 Backend 密钥不获得私有 API 权限。
 func TestSessionBearerCompatibility(t *testing.T) {
 	s := openApp(t, managerConfig(t))
-	if got := sessionGet(t, s, "/api/v1/spaces", managerTestKey, nil); got.Code != 200 {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", managerTestKey, nil); got.Code != 200 {
 		t.Fatalf("main bearer status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/files", altKey, nil); got.Code != 200 {
-		t.Fatalf("substore bearer status=%d body=%s", got.Code, got.Body.String())
+	if got := sessionGet(t, s, "/api/v1/files", altKey, nil); got.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy bearer status=%d body=%s", got.Code, got.Body.String())
 	}
 	_, cookie := sessionLogin(t, s, managerTestKey, true)
-	req := httptest.NewRequest("GET", "/api/v1/spaces", nil)
+	req := httptest.NewRequest("GET", "/api/v1/subscriptions", nil)
 	req.Host = adminSite
 	req.Header.Set("Authorization", "Bearer bad")
 	req.AddCookie(cookie)

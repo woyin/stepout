@@ -27,24 +27,12 @@ func isHealthDevicePath(path string) bool {
 	return isHealthDeviceAdminPath(path) || path == healthReportPath
 }
 
-// healthRequestAmbiguous 拒绝带原始路径、查询串或重复鉴权与空间头的歧义请求。
+// healthRequestAmbiguous 拒绝带原始路径、查询串或重复鉴权头的歧义请求。
 func healthRequestAmbiguous(r *http.Request) bool {
 	if r.URL.RawPath != "" || r.URL.Opaque != "" || r.URL.RawQuery != "" {
 		return true
 	}
-	if len(r.Header.Values("Authorization")) > 1 {
-		return true
-	}
-	return len(r.Header.Values(healthSpaceHeader)) > 1
-}
-
-// healthSpaceValue 返回经过校验的空间选择值，未知取值返回 false。
-func healthSpaceValue(r *http.Request) (string, bool) {
-	space := r.Header.Get(healthSpaceHeader)
-	if space == "" || space == "substore" {
-		return space, true
-	}
-	return "", false
+	return len(r.Header.Values("Authorization")) > 1
 }
 
 // writeHealthBadRequest 返回歧义或非法空间请求的 400 响应。
@@ -61,30 +49,15 @@ func (s *Server) rejectAmbiguousHealthAdmin(w http.ResponseWriter, r *http.Reque
 		writeHealthBadRequest(w)
 		return true
 	}
-	if _, ok := healthSpaceValue(r); !ok {
-		writeHealthBadRequest(w)
-		return true
-	}
 	return false
 }
 
-// healthReportHandler 按空间头选择设备上报使用的处理器，空间禁用返回 404。
+// healthReportHandler 返回唯一管理域设备上报处理器，管理未启用时返回 404。
 func (s *Server) healthReportHandler(r *http.Request) (*manager.Handler, int) {
-	space, ok := healthSpaceValue(r)
-	if !ok {
-		return nil, http.StatusBadRequest
-	}
-	if space == "" {
-		if s.management == nil {
-			return nil, http.StatusNotFound
-		}
-		return s.management, 0
-	}
-	_, _, secondary := s.spaceSnapshot()
-	if secondary == nil {
+	if s.management == nil {
 		return nil, http.StatusNotFound
 	}
-	return secondary, 0
+	return s.management, 0
 }
 
 // handleHealthReport 处理仅允许设备 Bearer 的独立上报端点，不走管理员鉴权。

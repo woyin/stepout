@@ -108,12 +108,12 @@ func (st *sessionStore) load() {
 	}
 }
 
-// validSessionRecord 判断持久化会话记录是否仍有效且角色合法。
+// validSessionRecord 判断持久化会话记录是否仍有效且为唯一主管理员角色。
 func validSessionRecord(rec sessionRecord, now int64) bool {
 	if rec.ID == "" || rec.ExpiresAt <= now {
 		return false
 	}
-	return rec.Role == sessionRoleMain || rec.Role == sessionRoleSubstore
+	return rec.Role == sessionRoleMain
 }
 
 // readSessionFile 以大小上限读取会话文件，超限时拒绝解析。

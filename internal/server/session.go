@@ -77,14 +77,14 @@ func decodeSessionTokenParts(token string) (string, []byte, bool) {
 	return string(rawPayload), sig, true
 }
 
-// parseSessionClaims 校验令牌载荷中的角色与过期时间。
+// parseSessionClaims 仅接受主管理员角色的会话载荷并校验过期时间。
 func parseSessionClaims(payload string, now time.Time) (string, bool) {
 	fields := strings.Split(payload, "|")
 	if len(fields) != 2 {
 		return "", false
 	}
 	role := fields[0]
-	if role != sessionRoleMain && role != sessionRoleSubstore {
+	if role != sessionRoleMain {
 		return "", false
 	}
 	exp, err := strconv.ParseInt(fields[1], 10, 64)
@@ -165,19 +165,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "role": role})
 }
 
-// loginRole 按主密钥或当前子站密钥确定登录角色，未匹配返回空串。
+// loginRole 仅允许主管理密钥登录工作台，旧 Backend 密钥不获得会话。
 func (s *Server) loginRole(key string) string {
-	if key == "" {
+	if key == "" || s.cfg.ManagerBackendKey == "" {
 		return ""
 	}
-	if s.cfg.ManagerBackendKey != "" &&
-		subtle.ConstantTimeCompare([]byte(key), []byte(s.cfg.ManagerBackendKey)) == 1 {
+	if subtle.ConstantTimeCompare([]byte(key), []byte(s.cfg.ManagerBackendKey)) == 1 {
 		return sessionRoleMain
-	}
-	subKey, _, secondary := s.spaceSnapshot()
-	if secondary != nil && subKey != "" &&
-		subtle.ConstantTimeCompare([]byte(key), []byte(subKey)) == 1 {
-		return sessionRoleSubstore
 	}
 	return ""
 }
@@ -223,19 +217,12 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, role s
 	return nil
 }
 
-// sessionSecretForRole 返回角色对应的当前后端密钥，轮换后旧会话自然失效。
+// sessionSecretForRole 仅为主管理员角色返回当前后端密钥，主密钥轮换后旧会话失效。
 func (s *Server) sessionSecretForRole(role string) string {
-	switch role {
-	case sessionRoleMain:
-		return s.cfg.ManagerBackendKey
-	case sessionRoleSubstore:
-		key, _, secondary := s.spaceSnapshot()
-		if secondary == nil {
-			return ""
-		}
-		return key
+	if role != sessionRoleMain {
+		return ""
 	}
-	return ""
+	return s.cfg.ManagerBackendKey
 }
 
 // validateSessionCookie 校验会话 Cookie 并返回角色与当前会话摘要。
@@ -268,7 +255,7 @@ func (s *Server) authenticatePrivate(w http.ResponseWriter, r *http.Request) boo
 	return s.dispatchPrivate(w, r, role)
 }
 
-// authorizeToken 用常量时间比较 Bearer 令牌并分发对应管理处理器。
+// authorizeToken 用常量时间比较 Bearer 令牌；旧 Backend 密钥不获得私有 API 权限。
 func (s *Server) authorizeToken(w http.ResponseWriter, r *http.Request, token string) bool {
 	if s.rejectNonMainPasskeyToken(w, r, token) {
 		return true
@@ -277,21 +264,9 @@ func (s *Server) authorizeToken(w http.ResponseWriter, r *http.Request, token st
 		if s.handleSessionRoute(w, r, sessionRoleMain, "") {
 			return true
 		}
-		if s.handleMainPrivate(w, r) {
+		if s.handleAdminPrivate(w, r) {
 			return true
 		}
-	}
-	key, _, secondary := s.spaceSnapshot()
-	if secondary != nil && key != "" &&
-		subtle.ConstantTimeCompare([]byte(token), []byte(key)) == 1 {
-		if s.handleSessionRoute(w, r, sessionRoleSubstore, "") {
-			return true
-		}
-		if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
-			return true
-		}
-		secondary.Studio(w, r)
-		return true
 	}
 	return s.authorizeScopedToken(w, r, token)
 }
@@ -308,26 +283,10 @@ func (s *Server) rejectNonMainPasskeyToken(w http.ResponseWriter, r *http.Reques
 	return true
 }
 
-// dispatchPrivate 按会话角色分发主管理员或子空间处理器。
+// dispatchPrivate 仅接受主管理员会话并分发统一后台处理器。
 func (s *Server) dispatchPrivate(w http.ResponseWriter, r *http.Request, role string) bool {
-	if isPasskeyPath(r.URL.Path) && role != sessionRoleMain {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return true
-	}
-	if role == sessionRoleMain {
-		return s.handleMainPrivate(w, r)
-	}
-	if role != sessionRoleSubstore {
+	if role != sessionRoleMain {
 		return false
 	}
-	_, _, secondary := s.spaceSnapshot()
-	if secondary == nil {
-		http.NotFound(w, r)
-		return true
-	}
-	if s.handleScopedAdmin(w, r, sessionRoleSubstore) {
-		return true
-	}
-	secondary.Studio(w, r)
-	return true
+	return s.handleAdminPrivate(w, r)
 }

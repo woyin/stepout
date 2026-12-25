@@ -54,7 +54,7 @@
 
 ### G / H / I / J · 有副作用的旧接口
 
-[同步](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/sync.js#L42-L43) 和 [备份](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/miscs.js#L34-L39) 都有 GET 入口。`/api/sync/artifacts`、`/api/sync/artifact/:name`、`/api/artifacts/restore`、`/api/utils/backup` 和限次分享不能自动探测、预取或无条件重试。网络中断时先核对远端版本或内容摘要再决定是否继续。备份恢复先在独立目录校验，凭据保留策略与上游对照。自动化写入以原命名空间为边界，禁止一个站的批量 PUT 删除另一站资源。
+[同步](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/sync.js#L42-L43) 和 [备份](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/miscs.js#L34-L39) 都有 GET 入口。`/api/sync/artifacts`、`/api/sync/artifact/:name`、`/api/artifacts/restore`、`/api/utils/backup` 和限次分享不能自动探测、预取或无条件重试。网络中断时先核对远端版本或内容摘要再决定是否继续。备份恢复先在独立目录校验，凭据保留策略与上游对照。统一实现只有一个业务存储，兼容写入与原生/工作台 API 共用同一资源身份；生产升级原地复用既有业务根，多个候选根都含业务数据时拒绝启动。
 
 缓存要区分授权与成品。先验证令牌，再按依赖版本、目标、处理参数、UA 和实际影响输出的上下文选择成品。流量头、计数及个性化响应按请求处理。依赖当前时间、随机值、远端状态或请求头的脚本不能直接复用上一个请求的结果。仅将确定性部分预生成，避免为节约内存改变脚本行为。
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Stepout 中文管理工作台：整合订阅、组合订阅、文件、规则转换、分享令牌与系统备份。">
+  <meta name="description" content="Stepout 中文管理工作台：整合订阅、组合订阅、文件、分享令牌与系统备份。">
   <title>Stepout 管理工作台</title>
   <link rel="icon" href="/studio/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/studio/studio.css">
@@ -22,7 +22,7 @@
           <h1 id="authTitle">Stepout 管理工作台</h1>
         </div>
       </div>
-      <p class="auth-lead">输入管理密钥登录，统一管理订阅、组合、文件、规则转换、分享与备份。登录使用 HttpOnly 安全会话 Cookie 保存登录状态。</p>
+      <p class="auth-lead">输入管理密钥登录，统一管理订阅、组合、文件、分享与备份。登录使用 HttpOnly 安全会话 Cookie 保存登录状态。</p>
       <form id="authForm" class="auth-form" autocomplete="off">
         <label class="field-label" for="apiKeyInput">管理密钥</label>
         <div class="secret-row">
@@ -38,15 +38,12 @@
       </form>
       <div class="auth-divider" role="separator"><span>或使用通行密钥</span></div>
       <button id="passkeyLoginBtn" class="btn ghost btn-block" type="button">使用通行密钥登录</button>
-      <p id="passkeyLoginHint" class="field-hint">通行密钥需先在主空间「我的与系统」注册；浏览器不支持 WebAuthn 时请保留管理密钥登录。</p>
+      <p id="passkeyLoginHint" class="field-hint">通行密钥需先在「我的与系统」注册；浏览器不支持 WebAuthn 时请保留管理密钥登录。</p>
       <ul class="auth-points">
         <li>勾选「保持登录 30 天」后，会话 Cookie 由服务端以 HttpOnly 安全方式下发，刷新页面或重启浏览器 30 天内无需重复输入密钥。</li>
         <li>未勾选时仅在当前浏览器会话内有效，关闭浏览器后自动失效；点击退出立即清除会话 Cookie。</li>
         <li>密钥不会出现在浏览器地址栏、前端存储或页面脚本可读的 Cookie 中。</li>
       </ul>
-      <footer class="auth-footer">
-        <a class="text-link" href="/">前往规则转换</a>
-      </footer>
     </div>
   </section>
 
@@ -61,14 +58,6 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <label class="space-switch" for="spaceSelect">
-            <span>工作空间</span>
-            <select id="spaceSelect" class="input select-compact" aria-label="切换工作空间">
-              <option value="main">主空间</option>
-              <option value="substore">Sub-Store 独立空间</option>
-            </select>
-          </label>
-          <span id="spaceStatus" class="sr-only" role="status"></span>
           <button id="lockBtn" class="btn ghost" type="button">锁定退出</button>
         </div>
       </div>
@@ -92,9 +81,6 @@
             <span class="kind-name">文件管理</span>
             <span class="count-badge" id="filesCount">0</span>
           </button>
-          <button class="kind-tab" type="button" data-view="convert" aria-pressed="false">
-            <span class="kind-name">规则与重写转换</span>
-          </button>
           <button class="kind-tab" type="button" data-view="tokens" aria-pressed="false">
             <span class="kind-name">分享与令牌</span>
             <span class="count-badge" id="tokensCount">0</span>
@@ -112,7 +98,7 @@
           <div class="hero-row">
             <div>
               <h1 id="overviewTitle">首页概览</h1>
-              <p class="muted">汇总当前空间的资源数量、最近刷新、异常与待处理任务。数据来自本地管理接口，不会自动拉取远程订阅源。</p>
+              <p class="muted">汇总资源数量、最近刷新、异常与待处理任务。数据来自本地管理接口，不会自动拉取远程订阅源。</p>
             </div>
             <div class="toolbar">
               <button id="overviewRefreshBtn" class="btn ghost" type="button">刷新概览</button>
@@ -144,6 +130,33 @@
             <button class="btn ghost" type="button" data-goto="files">前往文件管理</button>
             <button class="btn ghost" type="button" data-goto="tokens">前往分享与令牌</button>
             <button class="btn ghost" type="button" data-goto="system">前往我的与系统</button>
+          </div>
+          <div class="panel">
+            <div class="field-head">
+              <h2 class="panel-title">配置静态检查</h2>
+              <span id="configCheckStatus" class="muted" role="status">尚未检查</span>
+            </div>
+            <p class="field-hint">仅做本地静态检查：校验 Mihomo YAML 结构或规则列表的行格式与引用，不解析远程链接，也不会连接外网或执行配置。</p>
+            <form id="configCheckForm" class="panel panel-soft" novalidate>
+              <div class="field">
+                <label class="field-label" for="configCheckFormat">检查格式</label>
+                <select id="configCheckFormat" class="input">
+                  <option value="mihomo">Mihomo 配置</option>
+                  <option value="rules">规则列表</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="configCheckContent">待检查内容（最大 512 KiB）</label>
+                <textarea id="configCheckContent" class="input textarea code" rows="8" placeholder="粘贴 Mihomo 配置或规则列表，仅静态检查，不会联网" spellcheck="false"></textarea>
+              </div>
+              <p id="configCheckError" class="form-error" role="alert" hidden></p>
+              <div class="toolbar toolbar-left">
+                <button id="configCheckSubmitBtn" class="btn primary" type="submit">开始检查</button>
+                <button id="configCheckClearBtn" class="btn ghost" type="button">清空</button>
+              </div>
+            </form>
+            <div id="configCheckState" class="list-state" role="status">尚未检查</div>
+            <section id="configCheckIssues" class="overview-list" aria-live="polite"></section>
           </div>
         </section>
 
@@ -214,97 +227,6 @@
             <p class="muted">点击“新建文件”开始创建第一个文件资源。</p>
             <button id="fileEmptyNewBtn" class="btn primary" type="button">新建文件</button>
           </section>
-        </section>
-
-        <section id="viewConvert" class="view" aria-labelledby="convertTitle" hidden>
-          <div class="hero-row">
-            <div>
-              <h1 id="convertTitle">规则与重写转换</h1>
-              <p class="muted">在线将 Quantumult X、Surge、Loon、Stash 规则集或重写模块转换为目标客户端格式。</p>
-            </div>
-          </div>
-          <form id="convertForm" class="panel" novalidate>
-            <div class="field-grid">
-              <div class="field">
-                <label class="field-label" for="convertType">来源类型</label>
-                <select id="convertType" class="input">
-                  <option value="qx-rewrite">Quantumult X 重写</option>
-                  <option value="surge-module">Surge 模块</option>
-                  <option value="loon-plugin">Loon 插件</option>
-                  <option value="all-module">自动识别模块</option>
-                  <option value="rule-set">规则集</option>
-                </select>
-              </div>
-              <div class="field">
-                <label class="field-label" for="convertTarget">目标格式</label>
-                <select id="convertTarget" class="input">
-                  <option value="surge-module">Surge 模块</option>
-                  <option value="stash-stoverride">Stash 覆写</option>
-                  <option value="loon-plugin">Loon 插件</option>
-                  <option value="shadowrocket-module">Shadowrocket 模块</option>
-                  <option value="egern-module">Egern 模块</option>
-                  <option value="qx-rewrite">Quantumult X 重写</option>
-                  <option value="surge-rule-set">Surge 规则集</option>
-                  <option value="stash-rule-set">Stash 规则集</option>
-                  <option value="loon-rule-set">Loon 规则集</option>
-                </select>
-              </div>
-            </div>
-            <div class="field">
-              <label class="field-label" for="convertUrls">远程链接（可选，每行一个）</label>
-              <textarea id="convertUrls" class="input textarea code" rows="3" placeholder="每行一个远程规则或模块链接" spellcheck="false"></textarea>
-              <p class="field-hint">填写远程链接时优先拉取远程内容；留空则使用下方本地文本。</p>
-            </div>
-            <div class="field">
-              <label class="field-label" for="convertLocalText">本地文本</label>
-              <textarea id="convertLocalText" class="input textarea code" rows="8" placeholder="粘贴 QX 重写、Surge 模块、Loon 插件或规则集内容" spellcheck="false"></textarea>
-            </div>
-            <div class="field">
-              <label class="field-label" for="convertPolicy">策略名称（可选）</label>
-              <input id="convertPolicy" class="input" type="text" placeholder="例如 DIRECT" autocomplete="off">
-            </div>
-            <p id="convertError" class="form-error" role="alert" hidden></p>
-            <div class="toolbar toolbar-left">
-              <button id="convertSubmitBtn" class="btn primary" type="submit">开始转换</button>
-              <button id="convertCopyBtn" class="btn ghost" type="button">复制结果</button>
-              <button id="convertCompatBtn" class="btn ghost" type="button">复制转换链接</button>
-              <button id="convertClearBtn" class="btn ghost" type="button">清空</button>
-            </div>
-          </form>
-          <div class="panel">
-            <div class="field-head">
-              <h2 class="panel-title">转换结果</h2>
-              <span id="convertStatus" class="muted" role="status">尚未转换</span>
-            </div>
-            <pre id="convertOutput" class="preview-text" tabindex="0" aria-label="转换结果"></pre>
-          </div>
-          <div class="panel">
-            <div class="field-head">
-              <h2 class="panel-title">配置静态检查</h2>
-              <span id="configCheckStatus" class="muted" role="status">尚未检查</span>
-            </div>
-            <p class="field-hint">仅做本地静态检查：校验 Mihomo YAML 结构或规则列表的行格式与引用，不解析远程链接，也不会连接外网或执行配置。</p>
-            <form id="configCheckForm" class="panel panel-soft" novalidate>
-              <div class="field">
-                <label class="field-label" for="configCheckFormat">检查格式</label>
-                <select id="configCheckFormat" class="input">
-                  <option value="mihomo">Mihomo 配置</option>
-                  <option value="rules">规则列表</option>
-                </select>
-              </div>
-              <div class="field">
-                <label class="field-label" for="configCheckContent">待检查内容（最大 512 KiB）</label>
-                <textarea id="configCheckContent" class="input textarea code" rows="8" placeholder="粘贴 Mihomo 配置或规则列表，仅静态检查，不会联网" spellcheck="false"></textarea>
-              </div>
-              <p id="configCheckError" class="form-error" role="alert" hidden></p>
-              <div class="toolbar toolbar-left">
-                <button id="configCheckSubmitBtn" class="btn primary" type="submit">开始检查</button>
-                <button id="configCheckClearBtn" class="btn ghost" type="button">清空</button>
-              </div>
-            </form>
-            <div id="configCheckState" class="list-state" role="status">尚未检查</div>
-            <section id="configCheckIssues" class="overview-list" aria-live="polite"></section>
-          </div>
         </section>
 
         <section id="viewTokens" class="view" aria-labelledby="tokenTitle" hidden>
@@ -395,7 +317,7 @@
                 <button id="tokenShortCopyBtn" class="btn primary" type="button">复制短链接</button>
                 <button id="tokenShortToggleBtn" class="btn ghost" type="button" aria-label="显示短链接" aria-pressed="false">显示</button>
               </div>
-              <p class="field-hint">短链接按当前空间的正确域名显示，默认掩码，显示 30 秒后自动隐藏；切换空间或退出登录后立即清除。</p>
+              <p class="field-hint">短链接基于可信同源或校验过的公开分享源显示，默认掩码，显示 30 秒后自动隐藏；切换视图或退出登录后立即清除。</p>
             </div>
             <p class="field-hint">令牌明文不会再次出现在列表中，请及时复制保存。</p>
           </div>
@@ -420,7 +342,7 @@
           </div>
           <details id="deviceHealthPanel" class="panel collapsible">
             <summary class="collapsible-summary">设备健康反馈</summary>
-            <p class="field-hint">为受控设备签发独立令牌，设备以独立 Bearer 令牌调用 POST /api/v1/health-report 上报 {ok, latencyMs}，不使用管理密钥。管理端不回显令牌，明文仅显示一次；切换空间或退出登录后清除。列表显示每台设备最近 7 天统计；数据按当前空间隔离，子空间请求需带 X-Stepout-Space: substore。</p>
+            <p class="field-hint">为受控设备签发独立令牌，设备以独立 Bearer 令牌调用 POST /api/v1/health-report 上报 {ok, latencyMs}，不使用管理密钥。管理端不回显令牌，明文仅显示一次；切换视图或退出登录后清除。列表显示每台设备最近 7 天统计。</p>
             <form id="deviceHealthForm" class="panel panel-soft" novalidate>
               <div class="field-grid">
                 <div class="field">
@@ -440,14 +362,14 @@
                 <input id="deviceHealthResultValue" class="input code" type="text" readonly>
                 <button id="deviceHealthCopyBtn" class="btn primary" type="button">复制</button>
               </div>
-              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换空间或退出登录后清除，请立即复制保存。</p>
+              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换视图或退出登录后清除，请立即复制保存。</p>
             </div>
             <div id="deviceHealthListState" class="list-state" role="status">正在加载设备健康…</div>
             <section id="deviceHealthList" class="resource-list" aria-live="polite"></section>
           </details>
           <details id="automationPanel" class="panel collapsible">
             <summary class="collapsible-summary">自动化令牌与最近访问</summary>
-            <p class="field-hint">为自动化任务签发仅可访问当前空间指定订阅或文件的令牌。明文仅显示一次，不持久化到浏览器存储，切换空间或退出登录后清除。</p>
+            <p class="field-hint">为自动化任务签发仅可访问指定订阅或文件的令牌。明文仅显示一次，不持久化到浏览器存储，切换视图或退出登录后清除。</p>
             <form id="apiTokenForm" class="panel panel-soft" novalidate>
               <h2 class="panel-title">签发自动化令牌</h2>
               <div class="field-grid">
@@ -463,7 +385,7 @@
                   </select>
                 </div>
                 <div class="field">
-                  <label class="field-label" for="apiTokenResource">当前空间资源</label>
+                  <label class="field-label" for="apiTokenResource">可用资源</label>
                   <select id="apiTokenResource" class="input"></select>
                 </div>
                 <div class="field">
@@ -490,7 +412,7 @@
                 <button id="apiTokenCopyBtn" class="btn primary" type="button">复制</button>
                 <button id="apiTokenRevokeBtn" class="btn danger" type="button">撤销</button>
               </div>
-              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换空间或退出登录后清除，请立即复制保存。</p>
+              <p class="field-hint">令牌明文仅显示一次，不会写入浏览器存储；切换视图或退出登录后清除，请立即复制保存。</p>
             </div>
             <div class="field-head">
               <h2 class="panel-title">已签发自动化令牌</h2>
@@ -514,7 +436,7 @@
           <div class="hero-row">
             <div>
               <h1 id="systemTitle">我的与系统</h1>
-              <p class="muted">查看运行状态，管理备份、同步、后端地址和空间密钥。</p>
+              <p class="muted">查看运行状态，管理备份、同步、后端凭据与公开分享源。</p>
             </div>
             <div class="toolbar">
               <button id="systemRefreshBtn" class="btn ghost" type="button">刷新系统信息</button>
@@ -546,7 +468,7 @@
                 <input id="restoreFile" class="sr-only" type="file" accept=".gz,.tar.gz,application/gzip">
                 <button id="chooseRestoreBtn" class="btn ghost" type="button">选择 .tar.gz 恢复</button>
               </div>
-              <p class="field-hint">备份包含订阅地址与凭据，请妥善保管。恢复会替换当前命名空间的全部资源。</p>
+              <p class="field-hint">备份包含订阅地址与凭据，请妥善保管。恢复会替换现有全部资源。</p>
               <div id="backupList" class="backup-list"></div>
             </section>
             </div>
@@ -606,30 +528,45 @@
           <details id="systemGroupAccess" class="panel collapsible system-group">
             <summary class="collapsible-summary">访问与密钥</summary>
             <div class="system-group-body">
-            <section class="panel">
-              <h2 class="panel-title">后端地址</h2>
-              <p class="field-hint">发布工具和 Sub-Store 可用此地址连接当前空间。地址含管理密钥，请勿分享。</p>
-              <div class="secret-row">
-                <input id="backendUrlInput" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
-                <button id="toggleBackendUrlBtn" class="btn ghost" type="button" aria-label="显示后端地址" aria-pressed="false">显示</button>
+            <section id="backendPanel" class="panel">
+              <div class="field-head">
+                <h2 class="panel-title">管理独立 API 凭据</h2>
+                <button id="backendLoadBtn" class="btn ghost" type="button">读取凭据</button>
+              </div>
+              <p class="field-hint">仅用于旧 Sub-Store 兼容 API 的独立凭据，不包含主管理密钥。凭据按需读取，默认掩码，显示 30 秒后自动隐藏；切换视图、隐藏页面或退出登录后立即清除。</p>
+              <p id="backendInfo" class="muted">尚未读取凭据。</p>
+              <p id="backendError" class="form-error" role="alert" hidden></p>
+              <div class="field-grid">
+                <div class="field">
+                  <label class="field-label" for="backendHostValue">独立 API 域</label>
+                  <input id="backendHostValue" class="input code" type="text" readonly placeholder="尚未配置" autocomplete="off" autocapitalize="off" spellcheck="false">
+                </div>
+                <div class="field">
+                  <label class="field-label" for="backendPublicOriginValue">公开分享源</label>
+                  <input id="backendPublicOriginValue" class="input code" type="text" readonly placeholder="未设置（使用工作台同源）" autocomplete="off" autocapitalize="off" spellcheck="false">
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="backendKeyInput">独立 Backend Key</label>
+                <div class="secret-row">
+                  <input id="backendKeyInput" class="input code" type="password" placeholder="点击“读取凭据”后显示，或输入 32–128 位新密钥" autocomplete="off" autocapitalize="off" spellcheck="false">
+                  <button id="toggleBackendKeyBtn" class="btn ghost" type="button" aria-label="显示独立 Backend Key" aria-pressed="false">显示</button>
+                </div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="backendUrlInput">兼容 API 地址</label>
+                <div class="secret-row">
+                  <input id="backendUrlInput" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+                  <button id="toggleBackendUrlBtn" class="btn ghost" type="button" aria-label="显示兼容 API 地址" aria-pressed="false">显示</button>
+                </div>
               </div>
               <div class="action-bar">
-                <button id="copyBackendUrlBtn" class="btn primary" type="button">复制后端地址</button>
+                <button id="saveBackendKeyBtn" class="btn primary" type="button">保存密钥</button>
+                <button id="rotateBackendKeyBtn" class="btn ghost" type="button">一键轮换</button>
+                <button id="copyBackendKeyBtn" class="btn ghost" type="button">复制密钥</button>
+                <button id="copyBackendUrlBtn" class="btn ghost" type="button">复制兼容地址</button>
               </div>
-            </section>
-            <section class="panel">
-              <h2 class="panel-title">Sub-Store 独立空间密钥</h2>
-              <p id="spaceInfo" class="muted">正在读取空间配置…</p>
-              <div class="secret-row">
-                <input id="substoreKeyInput" class="input code" type="password" placeholder="输入 32–128 位密钥" autocomplete="off" autocapitalize="off" spellcheck="false">
-                <button id="toggleSubstoreKeyBtn" class="btn ghost" type="button" aria-label="显示子站密钥" aria-pressed="false">显示</button>
-              </div>
-              <div class="action-bar">
-                <button id="saveSubstoreKeyBtn" class="btn primary" type="button">保存密钥</button>
-                <button id="rotateSubstoreKeyBtn" class="btn ghost" type="button">一键轮换</button>
-                <button id="copySubstoreKeyBtn" class="btn ghost" type="button">复制</button>
-              </div>
-              <p class="field-hint">密钥需为 32–128 位 URL 安全字符，保存后立即生效并持久化。</p>
+              <p class="field-hint">密钥需为 32–128 位 URL 安全字符，保存或轮换后立即生效并持久化；响应与页面均不会返回主管理密钥。</p>
             </section>
             </div>
           </details>
@@ -641,7 +578,7 @@
                 <h2 class="panel-title">最近操作审计</h2>
                 <button id="auditRefreshBtn" class="btn ghost" type="button">刷新审计</button>
               </div>
-              <p class="field-hint">展开或点击刷新时按需读取当前空间最近 200 条工作台资源写操作，按时间倒序显示；切换空间或退出登录后清空。</p>
+              <p class="field-hint">展开或点击刷新时按需读取最近 200 条工作台资源写操作，按时间倒序显示；退出登录后清空。</p>
               <div id="auditListState" class="list-state" role="status">尚未加载操作审计。</div>
               <section id="auditList" class="audit-list" aria-live="polite"></section>
             </section>
@@ -688,7 +625,7 @@
           </details>
           <details id="passkeyPanel" class="panel collapsible">
             <summary class="collapsible-summary">通行密钥</summary>
-            <p class="field-hint">仅在主空间可用。注册时需重新输入管理密钥，输入后立即清空且不会保存；切换空间或退出登录后清除界面中的敏感输入。列表与撤销均只作用于当前主空间。</p>
+            <p class="field-hint">注册时需重新输入管理密钥，输入后立即清空且不会保存；切换视图或退出登录后清除界面中的敏感输入。</p>
             <form id="passkeyForm" class="panel panel-soft" novalidate>
               <div class="field-grid">
                 <div class="field">
@@ -846,13 +783,13 @@
         </div>
         <div class="field" id="templateFileField">
           <div class="field-head">
-            <label class="field-label" for="specTemplateFile">使用同空间本地文件作为配置模板（可选）</label>
+            <label class="field-label" for="specTemplateFile">使用本地文件作为配置模板（可选）</label>
             <button id="specTemplateGoFilesBtn" class="chip-btn" type="button">前往文件管理</button>
           </div>
           <select id="specTemplateFile" class="input">
             <option value="">不使用本地文件</option>
           </select>
-          <p id="specTemplateFileHint" class="field-hint">仅列出当前空间的本地文件；选中后禁用下方内联模板，不会同时提交两者。</p>
+          <p id="specTemplateFileHint" class="field-hint">仅列出本地文件；选中后禁用下方内联模板，不会同时提交两者。</p>
           <p id="specTemplateFileMissing" class="field-hint notice-inline" hidden>所选文件不存在或已删除，请重新选择，或前往文件管理新建文件 / 回滚版本。</p>
           <p id="specTemplateFileHelp" class="field-hint">在“文件管理”中新建本地文件并保存模板内容；如需恢复旧内容，可在文件卡片点击“历史”查看并回滚版本，再回到订阅编辑重新选择。</p>
         </div>
@@ -890,7 +827,7 @@
       <div class="field">
         <span class="field-label">来源订阅（按勾选顺序组合）</span>
         <div id="colSubscriptions" class="check-row check-column"></div>
-        <p class="field-hint">列表来自当前工作空间的订阅名称。</p>
+        <p class="field-hint">列表来自当前订阅名称。</p>
       </div>
       <div class="field-grid">
         <div class="field">
@@ -1118,7 +1055,7 @@
     <div class="modal-head">
       <div>
         <h2 id="restorePreviewTitle">恢复预检</h2>
-        <p class="muted">请核对备份与当前空间的差异，确认后才会写入当前空间。</p>
+        <p class="muted">请核对备份与现有资源的差异，确认后才会写入。</p>
       </div>
       <button class="icon-btn" type="button" data-close="restorePreviewDialog" aria-label="关闭恢复预检窗口">×</button>
     </div>

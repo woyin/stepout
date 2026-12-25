@@ -112,7 +112,7 @@ func TestAssetsStaySelfContained(t *testing.T) {
 		t.Fatal("站点图标不应引用外部地址")
 	}
 	page := string(indexHTML)
-	for _, want := range []string{"/studio/studio.css", "/studio/studio.js", "规则转换", "管理工作台"} {
+	for _, want := range []string{"/studio/studio.css", "/studio/studio.js", "配置静态检查", "管理工作台"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("首页缺少 %q", want)
 		}
@@ -128,9 +128,14 @@ func TestAssetsStaySelfContained(t *testing.T) {
 // TestAssetsWave3Workbench 验证六大导航与新增接口约定均存在且仍保持无内联约束。
 func TestAssetsWave3Workbench(t *testing.T) {
 	page := string(indexHTML)
-	for _, want := range []string{"订阅管理", "组合订阅", "文件管理", "规则与重写转换", "分享与令牌", "我的与系统", "主空间", "Sub-Store 独立空间"} {
+	for _, want := range []string{"首页概览", "订阅管理", "组合订阅", "文件管理", "分享与令牌", "我的与系统", "配置静态检查"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("首页缺少导航或工作空间标记 %q", want)
+			t.Fatalf("首页缺少导航或配置检查标记 %q", want)
+		}
+	}
+	for _, unwanted := range []string{"规则与重写转换", "工作空间", "主空间", "Sub-Store 独立空间", `data-view="convert"`} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("首页不应包含旧空间或转换管理入口 %q", unwanted)
 		}
 	}
 	if strings.Contains(page, "onclick=") || strings.Contains(page, "onsubmit=") || strings.Contains(page, "style=") {
@@ -138,11 +143,11 @@ func TestAssetsWave3Workbench(t *testing.T) {
 	}
 	script := string(studioJS)
 	for _, want := range []string{
-		"/spaces", "/spaces/substore", "X-Stepout-Space", "substore",
+		"/backend", "publicOrigin", "backendLoadBtn",
 		"/collections", "/collection/", "/download/collection/",
-		"/sub/flow/", "/api/convert", "/tokens", "/token/",
+		"/sub/flow/", "/tokens", "/token/",
 		"/status", "/metrics", "/backup-status", "/backups", "/restore",
-		"/gist/", "后端地址",
+		"/gist/", "rotate: true",
 		"include", "exclude", "rename", "deduplicate", "sort",
 		"intervalSeconds", "targets", "enabled",
 	} {
@@ -150,7 +155,7 @@ func TestAssetsWave3Workbench(t *testing.T) {
 			t.Fatalf("脚本缺少约定 %q", want)
 		}
 	}
-	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function"} {
+	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "/spaces", "X-Stepout-Space", "/api/convert"} {
 		if strings.Contains(script, forbidden) {
 			t.Fatalf("脚本不应使用 %q", forbidden)
 		}
@@ -183,7 +188,6 @@ func TestAssetsWave6DeviceManagement(t *testing.T) {
 		"/auth/sessions",
 		"/auth/sessions/",
 		"/auth/logout",
-		"skipSpace: true",
 		"本机",
 		"退出当前设备",
 		"退出其他设备",
@@ -214,10 +218,8 @@ func TestAssetsWave5SessionAuth(t *testing.T) {
 		"/auth/login",
 		"/auth/logout",
 		"remember",
-		"backendUrlPath",
-		"main.backendUrlPath",
-		"substore",
-		"/spaces",
+		"/subscriptions",
+		"probeSession",
 		"restoreSession",
 		"location.origin",
 	} {
@@ -349,7 +351,7 @@ func TestAssetsWave9AutomationTokensAndRefreshThresholds(t *testing.T) {
 		"节点降幅保护需为 0–99 的整数",
 		"回退缓存上限需为非负整数",
 		"仅显示一次",
-		"跨空间",
+		"明文仅显示一次",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("脚本缺少自动化令牌或刷新阈值约定 %q", want)
@@ -446,15 +448,15 @@ func TestAssetsWave11OverviewConfigCheckAndNameTemplate(t *testing.T) {
 	}
 }
 
-// TestStudioNavigation 验证工作台直接提供转换功能，页面和脚本均已移除归属查询。
+// TestStudioNavigation 验证统一工作台已移除空间切换与转换管理入口，并保留配置检查与独立凭据面板。
 func TestStudioNavigation(t *testing.T) {
 	assets := string(indexHTML) + string(studioJS) + string(studioCSS)
-	for _, unwanted := range []string{"旧版独立转换页", "复制兼容链接", "兼容后端地址", "geoLookup", "/geo-lookup", "geo-result-list"} {
+	for _, unwanted := range []string{"旧版独立转换页", "复制兼容链接", "兼容后端地址", "geoLookup", "/geo-lookup", "geo-result-list", `data-view="convert"`, "复制转换链接", "规则与重写转换", "工作空间", "Sub-Store 独立空间"} {
 		if strings.Contains(assets, unwanted) {
 			t.Errorf("工作台仍包含 %q", unwanted)
 		}
 	}
-	for _, want := range []string{`data-view="convert"`, "复制转换链接", "复制后端地址"} {
+	for _, want := range []string{`data-view="overview"`, `id="configCheckForm"`, `id="backendLoadBtn"`, `id="backendKeyInput"`, "读取凭据", "复制密钥", "复制兼容地址"} {
 		if !strings.Contains(string(indexHTML), want) {
 			t.Errorf("缺少入口 %q", want)
 		}
@@ -517,7 +519,7 @@ func TestPasskeyAssets(t *testing.T) {
 		"createdAt",
 		"当前浏览器不支持通行密钥",
 		"已取消",
-		"切换空间或退出登录后清除",
+		"切换视图或退出登录后清除",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("脚本缺少第 13 批约定 %q", want)
@@ -572,7 +574,6 @@ func TestAssetsWave12NotificationsAndDeviceHealth(t *testing.T) {
 		"设备健康反馈",
 		"7 天统计",
 		"/api/v1/health-report",
-		"X-Stepout-Space: substore",
 		"latencyMs",
 		"独立 Bearer",
 	} {
@@ -631,14 +632,17 @@ func TestAssetsWave12NotificationsAndDeviceHealth(t *testing.T) {
 	}
 }
 
-// TestAssetsWave14CompatLinkAndSensitiveMasks 验证转换链接编码与敏感输入脱敏的前端契约。
+// TestAssetsWave14CompatLinkAndSensitiveMasks 验证独立凭据脱敏与敏感输入掩码的前端契约。
 func TestAssetsWave14CompatLinkAndSensitiveMasks(t *testing.T) {
 	page := string(indexHTML)
 	for _, want := range []string{
 		`id="backendUrlInput"`,
 		`id="toggleBackendUrlBtn"`,
-		`id="substoreKeyInput"`,
-		`id="toggleSubstoreKeyBtn"`,
+		`id="backendKeyInput"`,
+		`id="toggleBackendKeyBtn"`,
+		`id="backendHostValue"`,
+		`id="backendPublicOriginValue"`,
+		`id="backendLoadBtn"`,
 		`id="specUrlsToggleBtn"`,
 		`id="specHeadersToggleBtn"`,
 		"展开查看编辑",
@@ -654,26 +658,22 @@ func TestAssetsWave14CompatLinkAndSensitiveMasks(t *testing.T) {
 	}
 	script := string(studioJS)
 	for _, want := range []string{
-		"parseConvertInput",
-		"buildCompatLink",
-		"copyCompatLink",
-		"😂",
 		"SECRET_REVEAL_MS",
 		"30000",
 		"visibilitychange",
 		"setBackendVisible",
-		"setSubstoreVisible",
+		"clearBackendSensitive",
+		"validPublicOrigin",
+		"publicShareOrigin",
 		"hideGlobalSecrets",
 		"resetEditorSecrets",
 		"renderEditorSecret",
 		"readEditorSecret",
 		"toggleEditorSecret",
-		"8192",
-		"无法无损表达",
-		"保留分隔符",
 		"MASK_TEXT",
 		"toggleBackendUrlBtn",
-		"toggleSubstoreKeyBtn",
+		"toggleBackendKeyBtn",
+		"backendLoadBtn",
 		"specUrlsToggleBtn",
 		"specHeadersToggleBtn",
 	} {
@@ -731,7 +731,7 @@ func TestAssetsWave15SubscriptionNodesAndSystemGroups(t *testing.T) {
 		`id="backupStatusText"`,
 		`id="gistToken"`,
 		`id="backendUrlInput"`,
-		`id="substoreKeyInput"`,
+		`id="backendKeyInput"`,
 		`id="notifyPanel"`,
 		`id="passkeyPanel"`,
 	} {
@@ -781,12 +781,8 @@ func TestAssetsWave15SubscriptionNodesAndSystemGroups(t *testing.T) {
 		"过滤移除",
 		"去重移除",
 		"最终",
-		"readConvertSources",
-		"parseConvertInput",
-		"submitConvert",
-		"转换链接",
-		"无法无损表达",
-		"保留分隔符",
+		"backendLoadBtn",
+		"publicShareOrigin",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("脚本缺少第 15 批约定 %q", want)
@@ -830,7 +826,7 @@ func TestAssetsWave16SubscriptionFlowAndTemplateFile(t *testing.T) {
 		`id="nodesSteps"`,
 		"处理流程（按执行顺序）",
 		"disabledSteps",
-		"同空间本地文件",
+		"使用本地文件作为配置模板",
 		"查看阶段",
 		"最终结果",
 		"前往文件管理",
@@ -940,7 +936,7 @@ func TestAssetsWave17RestorePreviewAliasAudit(t *testing.T) {
 		"alias",
 		"shortPath",
 		"/share/s/",
-		"currentSpaceOrigin",
+		"publicShareOrigin",
 		"renderTokenShort",
 		"setTokenShortVisible",
 		"clearTokenSensitive",
@@ -1024,6 +1020,112 @@ func TestAssetsWave18CollectionStepsAndProcessingPreserve(t *testing.T) {
 	for _, forbidden := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function", "document.cookie", "localStorage", "sessionStorage"} {
 		if strings.Contains(script, forbidden) {
 			t.Fatalf("脚本不应使用 %q", forbidden)
+		}
+	}
+}
+
+// TestUnifiedWorkbenchContract 验证第 26 批统一工作台契约：移除空间切换与转换管理界面，保留配置检查并改用 backend 凭据接口。
+func TestUnifiedWorkbenchContract(t *testing.T) {
+	page := string(indexHTML)
+	script := string(studioJS)
+	css := string(studioCSS)
+	for _, unwanted := range []string{
+		"spaceSelect", "spaceStatus", "spaceInfo", "工作空间", "主空间", "Sub-Store 独立空间",
+		"data-view=\"convert\"", "viewConvert", "规则与重写转换", "convertForm", "convertOutput",
+		"前往规则转换", "substoreKeyInput", "toggleSubstoreKeyBtn", "saveSubstoreKeyBtn", "rotateSubstoreKeyBtn",
+		"X-Stepout-Space",
+	} {
+		if strings.Contains(page, unwanted) {
+			t.Fatalf("首页仍包含旧空间或转换管理标记 %q", unwanted)
+		}
+	}
+	for _, unwanted := range []string{
+		"spaceSelect", "spaceStatus", "spaceInfo", "X-Stepout-Space", "/spaces", "spaces/substore",
+		"normalizeSpaces", "loadSpaces", "updateSpaceUI", "switchSpace", "currentSpaceOrigin",
+		"state.space", "state.spaces", "skipSpace", "substore", "Sub-Store 独立空间", "主空间", "工作空间",
+		"viewConvert", "convertForm", "convertOutput", "convertResult", "parseConvertInput",
+		"buildCompatLink", "copyCompatLink", "submitConvert", "readConvertSources", "/api/convert",
+		"规则与重写转换",
+	} {
+		if strings.Contains(script, unwanted) {
+			t.Fatalf("脚本仍包含旧空间或转换管理死代码 %q", unwanted)
+		}
+	}
+	for _, prohibited := range []string{".space-switch", ".space-status", ".auth-footer", ".text-link"} {
+		if strings.Contains(css, prohibited) {
+			t.Fatalf("样式仍包含已移除的旧入口 %q", prohibited)
+		}
+	}
+	for _, want := range []string{
+		"id=\"configCheckForm\"", "id=\"configCheckFormat\"", "id=\"configCheckContent\"",
+		"id=\"configCheckSubmitBtn\"", "id=\"configCheckClearBtn\"", "id=\"configCheckStatus\"",
+		"id=\"configCheckState\"", "id=\"configCheckIssues\"", "配置静态检查", "512 KiB",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少保留的配置静态检查标记 %q", want)
+		}
+	}
+	for _, want := range []string{
+		"id=\"backendLoadBtn\"", "id=\"backendKeyInput\"", "id=\"backendHostValue\"",
+		"id=\"backendPublicOriginValue\"", "id=\"backendUrlInput\"", "id=\"toggleBackendKeyBtn\"",
+		"id=\"toggleBackendUrlBtn\"", "id=\"saveBackendKeyBtn\"", "id=\"rotateBackendKeyBtn\"",
+		"id=\"copyBackendKeyBtn\"", "管理独立 API 凭据",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("首页缺少 backend 独立凭据标记 %q", want)
+		}
+	}
+	for _, want := range []string{
+		"/backend", "publicOrigin", "clearBackendSensitive", "loadBackendMeta", "applyBackendPayload",
+		"renderBackend", "publicShareOrigin", "validPublicOrigin", "state.backend", "rotate: true",
+		"backendKeyInput", "backendHostValue", "backendPublicOriginValue",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("脚本缺少 backend 凭据契约 %q", want)
+		}
+	}
+	if strings.Contains(script, "/spaces") || strings.Contains(script, "loadSpaces") {
+		t.Fatal("会话恢复与登录流程不应再依赖 spaces 接口")
+	}
+	if !strings.Contains(script, "restoreSession") || !strings.Contains(script, "probeSession") {
+		t.Fatal("缺少不依赖 spaces 的会话恢复探针")
+	}
+}
+
+// TestBackendShareOriginValidation 验证公开分享源仅接受校验过的 publicOrigin 或可信同源，且不会使用旧 Sub-Store API 域。
+func TestBackendShareOriginValidation(t *testing.T) {
+	script := string(studioJS)
+	for _, want := range []string{
+		"function validPublicOrigin", "function publicShareOrigin", "location.origin",
+		"parsed.username", "parsed.search", "state.backend.host", "return parsed.origin",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("公开分享源校验缺少约定 %q", want)
+		}
+	}
+	for _, forbidden := range []string{"currentSpaceOrigin", "subHost", "state.spaces"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("公开分享源不应使用旧空间字段 %q", forbidden)
+		}
+	}
+	if strings.Contains(script, "renderTokenShort") != true || !strings.Contains(script, "publicShareOrigin() + raw") {
+		t.Fatal("短链接渲染应使用 publicShareOrigin 拼接")
+	}
+	if !strings.Contains(script, "publicShareOrigin() + state.share.path") {
+		t.Fatal("普通分享链接应使用 publicShareOrigin 拼接")
+	}
+}
+
+// TestOrigin28BackendShareOriginStrict 验证工作台公开分享源仅接受空值或与 location.origin 精确同源。
+func TestOrigin28BackendShareOriginStrict(t *testing.T) {
+	script := string(studioJS)
+	for _, want := range []string{
+		"parsed.origin !== location.origin",
+		"return parsed.origin",
+		"var legacyHost = hostOf(state.backend.host)",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("公开分享源同源收敛缺少约定 %q", want)
 		}
 	}
 }

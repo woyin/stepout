@@ -2,7 +2,9 @@
 
 **范围更新**　A–J 全部纳入首次替换旧站的验收。自定义 JavaScript、完整 Mihomo 与 Surge 配置、Gist 发布与恢复、流量、令牌和第三方自动化都是必交付功能。[全功能分析与 36 次限额实验](feasibility.md)记录了具体接口、未验证边界和逐项通过条件。
 
-**设计决策**　交付一个独立产品、一套新前端、一个管理 API、一个镜像和一个 Fly App。用户在 Stepout 内完成创建、编辑、预览、转换、发布、更新及撤销。两个原站退出生产后，所有在用链接仍由 Stepout 直接响应。禁止把跳转原站、嵌套旧页面或依赖旧站在线作为整合完成的标准。
+**设计决策**　交付一个独立产品、一套新前端、一个管理 API、一个镜像和一个 Fly App。
+
+**当前实现校准（第28批）**　交付形态为单一 Go 进程、单一业务存储与单一管理工作台：`internal/server/store_layout.go` 原地复用唯一业务数据根（线上 v8 为 `/data/manager/substore`），多根均有业务数据时拒绝启动；根层认证文件保留。工作台不再有主/子站命名空间切换，`X-Stepout-Space` 头返回 400，旧 `/api/v1/spaces*` 下线 404。Script-Hub 域只做公开转换，Sub-Store 旧域只保留公开分享与旧 Backend 密钥兼容 API/download。前端当前为 `internal/studio` 的 `go:embed` 静态资产管理工作台，而非独立 Vue 构建；旧 `/manage/<key>/` 书签固定同源 307 到 `/studio/`。用户在 Stepout 内完成创建、编辑、预览、转换、发布、更新及撤销。两个原站退出生产后，所有在用链接仍由 Stepout 直接响应。禁止把跳转原站、嵌套旧页面或依赖旧站在线作为整合完成的标准。
 
 已知现有两个服务分别在 Fly.io 与 VPS，域名为 `scripthub.woyin.me` 和 `substore.woyin.me`。不依赖哪一个目前在哪台机器。本文是设计稿，尚未读取生产数据、变更 DNS 或部署。密钥和完整私有 URL 无需发到聊天或写进仓库。
 
@@ -20,7 +22,7 @@
 
 ## 2. 单进程 Go 架构
 
-**硬约束**　仅一台 Fly Machine，1× CPU、256 MB，`cpus = 1`、`memory_mb = 256`。所有在线功能、刷新和备份共享这份资源。生产镜像只运行一个 Go 二进制，不依赖 Node.js、外部转换服务、额外数据库进程、第二台 Machine 或 swap。前端 Vue 3 + TypeScript 在 CI 构建为静态资源，通过 `go:embed` 打包。迁移和对照测试可离线执行。
+**硬约束**　仅一台 Fly Machine，1× CPU、256 MB，`cpus = 1`、`memory_mb = 256`。所有在线功能、刷新和备份共享这份资源。生产镜像只运行一个 Go 二进制，不依赖 Node.js、外部转换服务、额外数据库进程、第二台 Machine 或 swap。前端为 `internal/studio` 的静态资源，通过 `go:embed` 编译进二进制，不引入 Node.js 运行时依赖或外网资源（早期 Vue 3 + TypeScript 方案已由当前原生静态工作台替代）。迁移和对照测试可离线执行。
 
 ```mermaid
 flowchart TD
@@ -44,13 +46,13 @@ flowchart TD
   L --> G
 ```
 
-以 Script-Hub Go 派生版本为底座。在同一模块内增加 `cmd/stepout`，遵守 Go `internal/` 导入限制。拆分 `Server.Start` 的路由和生命周期，只启动一个 HTTP 服务、一份任务调度器和缓存管理器。[模块声明](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/go.mod) · [服务生命周期](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/internal/server/server.go#L131-L163)
+以 Script-Hub Go 派生版本为底座，入口为根目录 `main.go`，所有实现位于 `internal/` 导入边界内。拆分 `Server.Start` 的路由和生命周期，只启动一个 HTTP 服务、一份任务调度器和缓存管理器；统一架构下只有一个管理存储实例与一套 Host 分发。[模块声明](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/go.mod) · [服务生命周期](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/internal/server/server.go#L131-L163)
 
 | 能力 | Go 实现路径 | 切换条件 |
 |---|---|---|
 | 规则、重写和模块 | 复用 Script-Hub 的解析、来源校验、缓存与规则流式管线。重写单独测峰值 | 对比在用输入和目标、顺序、重复项与错误行为 |
 | 节点与订阅 | 复用 `internal/subscription` 的 URI、Base64、Clash YAML、过滤、排序和现有输出。按样本补协议、参数、客户端序列化及 UA 选择 | 对照节点字段、数量、排序、响应头和客户端导入。不能把仅含节点的 YAML 当作完整配置 |
-| Sub-Store 特有能力 | Go 重写组合引用、处理顺序、文件、流量头、分享令牌、旧 API 包装和路径前缀。先检测循环引用并限制深度及展开总量 | 覆盖实际使用的同步、归档、目标与处理特性。未实现项进入迁移报告 |
+| Sub-Store 特有能力 | Go 重写组合引用、处理顺序、文件、流量头、分享令牌与旧 API 包装；当前不再支持可配置路径前缀。先检测循环引用并限制深度及展开总量 | 覆盖实际使用的同步、归档、目标与处理特性。未实现项进入迁移报告 |
 | 自定义 JavaScript | Go 内嵌 Goja，支持用户编辑的过滤、节点操作、文件与响应脚本。补齐宿主 API、Promise 和依赖调用。脚本仅向可信管理员开放，远程脚本经审核后固定版本 | 以实际脚本验证，不兼容时明确失败并阻止切换。Goja 没有独立硬内存隔离，不能承诺任意 Node.js 模块兼容 |
 | 完整配置与同步 | 模板与节点、规则、脚本依赖按版本构建 Mihomo / Surge 配置。实现 Gist 成品同步和配置备份、恢复 | 目标客户端导入、授权测试端往返及故障恢复均通过 |
 
@@ -60,21 +62,24 @@ flowchart TD
 
 | 对象 | 数据归属和约束 |
 |---|---|
-| `Resource` | 内部稳定 ID、来源命名空间、原 ID 或名称、类型、版本和处理参数。保留旧 ID 与名称映射。重名不覆盖，改名显式处理旧地址 |
+| `Resource` | 内部稳定 ID、旧来源标识、原 ID 或名称、类型、版本和处理参数。保留旧 ID 与名称映射；单一业务存储下不再按主/子站分库。重名不覆盖，改名显式处理旧地址 |
 | `Recipe` | 来源引用、处理步骤、目标和刷新策略。凭据与公开输出隔离 |
 | `Publication` | 记录原域名、地址类型、资源引用和授权状态。沿用 Script-Hub 的摘要校验，按 Sub-Store 实际格式导入令牌、到期时间、剩余次数及范围。每次请求先原子校验并按原语义持久化计数，再提供缓存结果 |
 | `Bundle` / `Run` | 关联多个发布项，保留有上限的脱敏任务历史。变更清单不重建原链接 |
 
 导入器提供只读预检、冲突清单和版本化输出。离线将两个来源转换到新目录，验证后用原子指针切换整批数据，旧目录保持可回退。写入按资源串行，批量替换和恢复独占，条件写入校验版本。先落盘并同步再更新内存。重启后从持久记录恢复，禁止把缓存作为授权依据。
 
-| 新接口，仅管理域 | 行为 |
+| 新接口，仅管理域 | 当前实现行为 |
 |---|---|
-| `GET /api/v1/resources`、`GET /api/v1/resources/{id}` | 统一查询和能力说明，隐藏敏感字段 |
-| `POST /api/v1/resources`、`PATCH /api/v1/resources/{id}` | 新建和局部修改，保留未编辑字段，冲突返回 409 |
-| `POST /api/v1/preview` | 按输入类型调用引擎预览，不访问已发布分享，不消耗令牌。远程抓取可能有外部副作用，显式提示 |
-| `POST /api/v1/resources/{id}/publish` | 选择目标和分享方式。以操作 ID 防止重试重复签发，状态不确定时先对账 |
-| `POST /api/v1/resources/{id}/refresh`、`GET /api/v1/runs` | 刷新、查询进度和结果。失败保留最后成功版本并显示时间 |
-| `DELETE /api/v1/publications/{id}` | 仅对支持撤销的分享持久化撤销状态。可直接计算的旧转换链接无法单独撤销，界面说明限制 |
+| `GET /api/v1/subscriptions`、`POST /api/v1/subscriptions` | 列出/新建订阅资源（原生 `/manage/<key>/api/*` 同源可见） |
+| `GET/PUT/DELETE /api/v1/subscriptions/<id>`、`/files/<id>` | 读取带 ETag；`PUT` 必须带 `If-Match`（缺失 428、过期 409）；删除即撤销可见性 |
+| `GET /api/v1/subscriptions/<id>/nodes` | 节点白名单预览与固定步骤统计，不返回连接凭据 |
+| `POST /api/v1/subscriptions/<id>/refresh`、`GET /api/v1/status`、`/metrics` | 强制刷新、运行状态与指标 |
+| `POST /api/v1/token`、`DELETE /api/v1/tokens/<id>`、`GET /api/v1/tokens` | 签发/撤销/列出分享与下载令牌；明文仅返回一次，单存储统一核销 |
+| `GET /api/v1/backend`、`PUT /api/v1/backend` | 读取/热轮换独立旧 Backend 凭据、旧域 host 与公开分享源（`publicOrigin` 仅允许空回退或与管理域精确同源），不重建存储 |
+| `POST /api/v1/config-check` | 配置静态检查，返回裸 `{valid,issues,truncated}` |
+| `POST /api/v1/restore/preview`、`/api/v1/restore` | 恢复预检（只读差异）与原子恢复 |
+| `GET /api/v1/audit`、`/api/v1/access-log`、`/api/v1/notifications` | 脱敏写操作审计、内存最近访问与通知配置 |
 
 跨模块流程使用内部引用读取内容，禁止通过公网回调带管理密钥的 URL。保存转换文件时先生成临时结果，校验成功后原子替换，更新发布记录。失败保留旧文件。中途崩溃通过操作 ID 和摘要对账，避免重复生成分享。旧链接只剩摘要时仍可验证，但无法反推出明文。界面提示从现有客户端保留原链接，不自动轮换。
 
@@ -84,11 +89,11 @@ flowchart TD
 
 | 域名 | 路径示例 | Stepout 行为 |
 |---|---|---|
-| `scripthub.woyin.me` | `/`、`/file/_start_/{source}/_end_/?type=…&target=…`、`/api/convert`、`/formats` | 新公开转换页，旧 GET、POST 原样进入 Go 处理器 |
-| `scripthub.woyin.me` | `/manage/{key}/…`、`/{key}/api/files`、`/{key}/download/{name}`、`/share/subscriptions/{id}/{token}`、`/share/files/{id}/{token}` | 若已启用，保留原生与兼容 API 的不同包装、管理书签及原分享权限 |
-| `substore.woyin.me` | `{P}/download/{name}[/{target}]`、`{P}/download/collection/{name}[/{target}]`、`{P}/api/*` | 沿用现有前缀、发布工具、编码和用户代理选择逻辑。`P` 代表实际前缀，可为空，仅从部署配置获得 |
-| `substore.woyin.me` | `/share/sub/…`、`/share/col/…`、`/share/file/…` | 保留实际分享入口、查询参数、目标格式、令牌次数和过期行为 |
-| 建议管理域 | `/`、`/api/v1/*` | 新界面和管理 API。默认拒绝其他域访问管理 API |
+| `scripthub.woyin.me` | `/`、`/file/_start_/{source}/_end_/?type=…&target=…`、`/api/convert`、`/formats`、`/version` | 仅公开转换；旧 GET/POST 原样进入 Go 转换处理器；`/manage`、`/share`、`/studio`、`/api/v1` 与密钥前缀 404 |
+| `substore.woyin.me` | `/<旧 Backend 密钥>/api/*`、`/<旧 Backend 密钥>/download/*` | 旧 Backend 密钥经内部安全别名访问唯一业务存储，保留 RawPath/查询/请求体与既有 JSON 包装，沿用 UA 目标推断 |
+| `substore.woyin.me` | `/share/sub/…`、`/share/col/…`、`/share/file/…`、`/share/s/…` | 公开分享与短链，与管理域共享同一授权存储与核销计数 |
+| `stepout.woyin.me` | `/`、`/studio`、`/studio/` | 根与 `/studio` 307 到 `/studio/`；工作台为 `go:embed` SPA，单一视图无空间切换 |
+| `stepout.woyin.me` | `/manage/<key>/`、`/manage/<key>/api/*`、`/api/v1/*` | 合法 `/manage/<key>/` 307 到 `/studio/`；管理 API 仅主密钥/会话、同源，默认拒绝其他域名 |
 
 按可信 Host 精确分发，未知域拒绝。旧路径在 SPA 回退与任何路径清理之前处理，不使用自动清理路径的 ServeMux 接收转换地址。保留 RawPath、RawQuery、重复参数、转义层数、尾斜杠、方法、请求体、UA、条件头及原有 CORS。保持状态码、Location、Content-Disposition、Subscription-Userinfo、Retry-After 和流式行为。禁止跨引擎失败回退、额外重定向、自动重试、共享缓存或生产分享镜像。实际测试必须经过 Fly Proxy，不能靠本机测试推断公网行为。
 
@@ -113,7 +118,7 @@ flowchart TD
 2. 从 100、1000、5000 到 10000 节点逐级测 Base64、多源合并、去重、排序及 YAML 导出。补充最大真实脱敏样本、冷规则、重写、缓存命中、刷新叠加备份、异常压缩输入和慢客户端。超过声明边界的请求须受控拒绝，不能导致进程退出。
 3. 首轮建议用 8 个并发请求混合读写持续 30 分钟，记录 p95、吞吐、拒绝率、可用内存最低值和重启次数。正常负载下所有在用样本应成功，无 OOM、重启、授权变化或非预期拒绝。过载时健康检查持续成功、队列能排空、输出不损坏。Fly 侧整机可用内存低于 32 MiB 或持续 GC 导致超时，先优化再重测。不得以增加硬件或拒绝在用样本通过验收。
 
-**权限边界**　Fly Secrets 提供密钥和前缀。管理域使用独立 `__Host-` Cookie、CSRF 校验和登录限流。旧管理接口保留原认证。公开转换保留 SSRF 防护。预览按文本渲染。日志和指标禁止包含完整 URL、订阅内容和秘密。迁移前检查现有来源是否依赖 VPS 出口 IP 或本地文件。
+**权限边界**　Fly Secrets 提供主管理密钥与旧 Backend 兼容密钥。管理域仅主管理密钥可登录并签发主角色会话，旧 Backend 密钥不能登录、访问 `/api/v1/*`、Passkey、自动化令牌、Backend 凭据、审计或原生 `/manage`，仅在旧域提供兼容 API/download；受限自动化令牌与设备令牌各自限定精确路径。`X-Stepout-Space` 已废弃并统一返回 400。公开转换保留 SSRF 防护，预览按文本渲染。日志和指标禁止包含完整 URL、订阅内容和秘密。迁移前检查现有来源是否依赖 VPS 出口 IP 或本地文件。
 
 ## 6. 实施与迁移顺序
 
@@ -125,9 +130,9 @@ flowchart TD
 | P3 单机演练 | 本地完成全量恢复和压测。在唯一 Fly Machine 的维护窗口用隔离目录验证候选镜像，暂停外部推送及生产任务 | 公网契约、内存、CPU 与恢复通过。失败恢复旧镜像和数据指针 |
 | P4 生产接管 | 复用现有 Fly 机器，按域名验证，保留旧镜像和可恢复快照 | 客户端不改链接即可更新，旧任务仅运行一次，核实不再依赖原站再退役 VPS 服务 |
 
-**切换细节**。先按 [Fly 自定义域名文档](https://fly.io/docs/networking/custom-domain/) 检查 DNS、证书和原域名在 Fly 的归属。复用现有 Fly App，先在本地演练，不能默认相同域名可同时绑定两个 App。复用时也要先备份原卷并隔离新目录。对 VPS 域名按 Fly 给出的记录验证所有权与 TLS，再调整 DNS。切换窗口内暂停旧写入、任务和可能消耗次数的请求，完成最终同步。DNS 缓存期间让旧入口转给唯一新写入者或明确维护，禁止新旧同时写入。
+**切换细节**。先按 [Fly 自定义域名文档](https://fly.io/docs/networking/custom-domain/) 检查 DNS、证书和原域名在 Fly 的归属。复用现有 Fly App，先在本地演练，不能默认相同域名可同时绑定两个 App。升级前先备份原卷与可恢复快照；统一实现原地复用唯一既有业务根（不新建或搬迁业务目录），若发现多个业务根会拒绝启动。对 VPS 域名按 Fly 给出的记录验证所有权与 TLS，再调整 DNS。切换窗口内暂停旧写入、任务和可能消耗次数的请求，完成最终同步。DNS 缓存期间让旧入口转给唯一新写入者或明确维护，禁止新旧同时写入。
 
-**回退**。域名错路由、链接损坏、权限扩大或输出异常即停止。尚无新写入时恢复原入口和版本。已有写入时先冻结新端，核对两边资源变更、令牌计数和撤销记录，回同步并验证后才重开旧端。迁移窗口先禁用无法回写旧格式的新功能。两个域名共用同一 App 后，镜像回退影响两站，需同时回归。
+**回退**。域名错路由、链接损坏、权限扩大或输出异常即停止。尚无新写入时恢复原入口和版本。已有写入时先冻结新端，核对两边资源变更、令牌计数和撤销记录，回同步并验证后才重开旧端。统一实现采用原地复用唯一业务根且不改写既有文件，v8 镜像可直接读取同一 `/data/manager/substore`；回退前备份根层 `stepout-spaces.json`，并核对 `fly releases` 与卷快照/整站备份。两个域名共用同一 App 后，镜像回退影响两站，需同时回归。
 
 ## 7. 验收与源码依据
 
@@ -138,7 +143,7 @@ flowchart TD
 | 旧 URL 透传 | 使用合成密钥、中文、`%2F`、`%252F`、`+`、`%26`、重复参数、嵌套 URL 和多源。用 `curl --path-as-is` 向基线和候选入口发送同一请求，比较上游收到的原始请求目标。任何非预期差异均阻止切换 |
 | 订阅与文件 | 固定相同来源、时钟条件和 UA，覆盖单订阅、组合、文件、查询目标、路径目标和无目标。比较解压后正文、节点顺序、流量头、文件名及客户端实际导入。动态字段只能按预先记录的规则排除 |
 | 转换 | 覆盖在用规则集、重写模块、POST、本地文本、冷缓存、热缓存、刷新与限流。校验规则顺序、重复项、错误码和响应头。大文件验证完整性与超时 |
-| 权限与状态 | 两个独立测试副本各用合成限次令牌，验证一次请求只消费一次、超限及撤销后结果与基线相同。错误密钥、跨域、无前缀请求不能扩大权限。检查正文及持久状态，避免把伪节点的 200 当作成功 |
+| 权限与状态 | 两个独立测试副本各用合成限次令牌，验证一次请求只消费一次、超限及撤销后结果与基线相同。错误密钥、跨域、旧 Backend 密钥访问管理域/原生管理、带 `X-Stepout-Space` 头请求均不能扩大权限。检查正文及持久状态，避免把伪节点的 200 当作成功 |
 | 真实调用方 | 每种在用客户端至少做一次更新，发布工具在隔离副本执行创建、更新和读取。禁止在生产回放 PUT、删除、强刷或限次分享 |
 
 同时验收服务独立性。断开原站、保留受控测试源，完成首个验收场景。对比同一请求在本地和 Fly 的结果，记录峰值内存、临时磁盘、首次转换耗时与命中缓存耗时。在切换前用实际客户端验证最终域名和证书。
@@ -150,6 +155,6 @@ flowchart TD
 | Sub-Store [入口](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/index.js)、[下载](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/download.js) | Node 服务存在前后端分离、合并和后端前缀配置。下载可按路径、查询参数和客户端 UA 选择格式 | Go 复现线上实际路径和鉴权语义 |
 | Sub-Store [令牌](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/token.js)、[文件](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/backend/src/restful/file.js) | 分享可以有次数限制，GET 可能持久化计数。原文和文件元数据有不同接口 | 禁止对生产分享做健康检查、镜像流量、自动重试或共享缓存 |
 | Script-Hub [Go 路由](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/internal/server/router.go) | 从 RequestURI 中提取嵌套源地址，再解析参数。管理路由按配置启用 | 不在网关重建 URL，不把旧 GET 翻译成 POST |
-| Script-Hub [发布兼容范围](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/docs/substore-api-compatibility.md) | 部分发布接口与原生管理共用数据。同名 `/api/files` 有两套结构。缺少原版集合、分享令牌、流量查询、Gist 同步和 JS 处理等能力 | 导入时保留来源命名空间，并按使用情况补齐缺口 |
+| Script-Hub [发布兼容范围](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/docs/substore-api-compatibility.md) | 部分发布接口与原生管理共用数据。同名 `/api/files` 有两套结构。缺少原版集合、分享令牌、流量查询、Gist 同步和 JS 处理等能力 | 导入时保留旧来源标识，并按使用情况补齐缺口 |
 
 两仓库根许可证分别为 [AGPLv3](https://github.com/sub-store-org/Sub-Store/blob/db2bea4c84e7b14a73b8af9ab91f8500e4ac2d0b/LICENSE) 和 [GPLv3](https://github.com/woyin/Script-Hub/blob/f67b4c611fe940a61b0d8a1295a120708f466310/LICENSE)。Go 派生模块保留上游版权和许可证，记录参考实现和实际移植代码的来源及修改。发布前核对镜像分发和修改后网络服务涉及的相应源码提供义务。

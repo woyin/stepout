@@ -52,46 +52,51 @@ func shortIssue(t *testing.T, s *Server, host, key, body string, want int) short
 	return out
 }
 
-func TestShortShareMainSubDomainAndCompat(t *testing.T) {
+func TestShortShareSingleStoreAcrossDomains(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
 	scopedCreateResource(t, s, managerTestKey, "files", "mfile", "main-body")
-	scopedCreateResource(t, s, altKey, "files", "sfile", "sub-body")
-	// 同一别名可在不同空间分别签发。
-	main := shortIssue(t, s, adminSite, managerTestKey, `{"type":"file","name":"mfile","count":1,"alias":"same-alias"}`, http.StatusOK)
+	scopedCreateResource(t, s, managerTestKey, "files", "sfile", "sub-body")
+	main := shortIssue(t, s, adminSite, managerTestKey, `{"type":"file","name":"mfile","count":2,"alias":"same-alias"}`, http.StatusOK)
 	if main.Status != "success" || len(main.Data.Token) < 40 || main.Data.ShortPath != "/share/s/same-alias/"+main.Data.Token {
 		t.Fatalf("unexpected main issue: %+v", main)
 	}
-	sub := shortIssue(t, s, adminSite, altKey, `{"type":"file","name":"sfile","count":1,"alias":"same-alias"}`, http.StatusOK)
-	if sub.Data.ShortPath != "/share/s/same-alias/"+sub.Data.Token || sub.Data.Token == main.Data.Token {
-		t.Fatalf("unexpected sub issue: %+v", sub)
+	// 单存储下别名唯一，重复签发给其他资源必须拒绝。
+	dup := shortRequest(t, s, adminSite, http.MethodPost, "/api/v1/token", managerTestKey, `{"type":"file","name":"sfile","alias":"same-alias"}`)
+	if dup.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate alias across store status=%d body=%s", dup.Code, dup.Body.String())
 	}
 	// 别名与令牌必须同时匹配，错误别名不消耗次数。
 	if w := shortRequest(t, s, adminSite, http.MethodGet, "/share/s/wrong-alias/"+main.Data.Token, "", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("wrong alias status=%d", w.Code)
 	}
 	if w := shortRequest(t, s, adminSite, http.MethodGet, main.Data.ShortPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "main-body" {
-		t.Fatalf("main short share status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("admin short share status=%d body=%s", w.Code, w.Body.String())
+	}
+	// 兼容域读取同一授权并核销第二次，证明两域共享同一计数。
+	if w := shortRequest(t, s, subSite, http.MethodGet, main.Data.ShortPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "main-body" {
+		t.Fatalf("legacy domain short share status=%d body=%s", w.Code, w.Body.String())
 	}
 	if w := shortRequest(t, s, adminSite, http.MethodGet, main.Data.ShortPath, "", ""); w.Code != http.StatusNotFound {
-		t.Fatalf("reused main short share status=%d", w.Code)
-	}
-	if w := shortRequest(t, s, subSite, http.MethodGet, sub.Data.ShortPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "sub-body" {
-		t.Fatalf("sub short share status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("exhausted admin short share status=%d", w.Code)
 	}
 	if w := shortRequest(t, s, subSite, http.MethodGet, main.Data.ShortPath, "", ""); w.Code != http.StatusNotFound {
-		t.Fatalf("cross-space main token on substore status=%d", w.Code)
+		t.Fatalf("exhausted legacy short share status=%d", w.Code)
 	}
-	if w := shortRequest(t, s, adminSite, http.MethodGet, sub.Data.ShortPath, "", ""); w.Code != http.StatusNotFound {
-		t.Fatalf("cross-space sub token on main status=%d", w.Code)
+	// 旧命名分享路由仍兼容别名签发的令牌并共享计数。
+	legacy := shortIssue(t, s, adminSite, managerTestKey, `{"type":"file","name":"mfile","count":2,"alias":"legacy-alias"}`, http.StatusOK)
+	legacyPath := "/share/file/mfile?token=" + legacy.Data.Token
+	if w := shortRequest(t, s, adminSite, http.MethodGet, legacyPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "main-body" {
+		t.Fatalf("legacy share admin status=%d body=%s", w.Code, w.Body.String())
 	}
-	// 旧命名分享路由仍兼容别名签发的令牌。
-	legacy := shortIssue(t, s, adminSite, managerTestKey, `{"type":"file","name":"mfile","count":1,"alias":"legacy-alias"}`, http.StatusOK)
-	if w := shortRequest(t, s, adminSite, http.MethodGet, "/share/file/mfile?token="+legacy.Data.Token, "", ""); w.Code != http.StatusOK || w.Body.String() != "main-body" {
-		t.Fatalf("legacy share status=%d body=%s", w.Code, w.Body.String())
+	if w := shortRequest(t, s, subSite, http.MethodGet, legacyPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "main-body" {
+		t.Fatalf("legacy share compat domain status=%d body=%s", w.Code, w.Body.String())
 	}
-	// 旧兼容签发入口也支持别名。
-	compat := shortRequest(t, s, subSite, http.MethodPost, "/"+altKey+"/api/token", "", `{"type":"file","name":"sfile","alias":"compat-alias"}`)
+	if w := shortRequest(t, s, adminSite, http.MethodGet, legacyPath, "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("legacy share exhausted status=%d", w.Code)
+	}
+	// 旧域兼容签发入口也支持别名，并由管理域核销同一授权。
+	compat := shortRequest(t, s, subSite, http.MethodPost, "/"+altKey+"/api/token", "", `{"type":"file","name":"sfile","alias":"compat-alias","count":1}`)
 	if compat.Code != http.StatusOK || !strings.Contains(compat.Body.String(), "/share/s/compat-alias/") {
 		t.Fatalf("compat issue status=%d body=%s", compat.Code, compat.Body.String())
 	}
@@ -99,8 +104,14 @@ func TestShortShareMainSubDomainAndCompat(t *testing.T) {
 	if err := json.Unmarshal(compat.Body.Bytes(), &compatOut); err != nil {
 		t.Fatal(err)
 	}
-	if w := shortRequest(t, s, subSite, http.MethodGet, compatOut.Data.ShortPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "sub-body" {
-		t.Fatalf("compat short share status=%d body=%s", w.Code, w.Body.String())
+	if w := shortRequest(t, s, adminSite, http.MethodGet, compatOut.Data.ShortPath, "", ""); w.Code != http.StatusOK || w.Body.String() != "sub-body" {
+		t.Fatalf("compat short share admin status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := shortRequest(t, s, subSite, http.MethodGet, compatOut.Data.ShortPath, "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("compat short share legacy domain reuse status=%d", w.Code)
+	}
+	if w := shortRequest(t, s, subSite, http.MethodGet, "/"+altKey+"/api/file/sfile", "", ""); w.Code != http.StatusOK || w.Body.String() != "sub-body" {
+		t.Fatalf("legacy alias raw file status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -135,7 +146,7 @@ func TestShortShareValidationListAndNoLeak(t *testing.T) {
 	if strings.Contains(list.Body.String(), issued.Data.Token) {
 		t.Fatalf("list leaked token: %s", list.Body.String())
 	}
-	raw, err := os.ReadFile(filepath.Join(cfg.ManagerDataDir, "main", "permissions", "grants.json"))
+	raw, err := os.ReadFile(filepath.Join(cfg.ManagerDataDir, "substore", "permissions", "grants.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +169,7 @@ func TestShortShareValidationListAndNoLeak(t *testing.T) {
 
 func TestShortShareLegacyPersistenceReload(t *testing.T) {
 	cfg := managerConfig(t)
-	dir := filepath.Join(cfg.ManagerDataDir, "main", "permissions")
+	dir := filepath.Join(cfg.ManagerDataDir, "substore", "permissions")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

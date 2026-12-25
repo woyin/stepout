@@ -110,34 +110,29 @@ func TestDeviceSessionsListRevokeIsolation(t *testing.T) {
 		t.Fatalf("current/other not distinct: %+v", list)
 	}
 
-	_, subCookie := sessionLogin(t, s, altKey, true)
-	_, subList := deviceSessions(t, s, subCookie, "")
-	if len(subList) != 1 || subList[0].Role != "substore" || !subList[0].Current {
-		t.Fatalf("substore list mismatch: %+v", subList)
+	if w, legacyCookie := sessionLogin(t, s, altKey, true); w.Code != http.StatusUnauthorized || legacyCookie != nil {
+		t.Fatalf("legacy key login status=%d cookie=%v", w.Code, legacyCookie != nil)
 	}
-	subID := subList[0].ID
-	if got := deviceDelete(t, s, subID, c1, ""); got.Code != http.StatusNotFound {
-		t.Fatalf("main deleting substore session status=%d", got.Code)
+	legacyRole := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleSubstore, time.Now().Add(time.Hour).Unix())}
+	if got, legacyList := deviceSessions(t, s, legacyRole, ""); got.Code != http.StatusUnauthorized || len(legacyList) != 0 {
+		t.Fatalf("legacy role session list status=%d list=%+v", got.Code, legacyList)
 	}
-	if got := deviceDelete(t, s, currentID, subCookie, ""); got.Code != http.StatusNotFound {
-		t.Fatalf("substore deleting main session status=%d", got.Code)
-	}
-	if got := sessionGet(t, s, "/api/v1/files", "", subCookie); got.Code != http.StatusOK {
-		t.Fatalf("substore session should survive cross-role delete: %d", got.Code)
+	if got := deviceDelete(t, s, currentID, legacyRole, ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy role deleting main session status=%d", got.Code)
 	}
 	if got := deviceDelete(t, s, otherID, c1, "https://evil.example"); got.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin delete status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c2); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c2); got.Code != http.StatusOK {
 		t.Fatalf("session revoked by cross-origin request: %d", got.Code)
 	}
 	if got := deviceDelete(t, s, otherID, c1, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("same-origin delete status=%d body=%s", got.Code, got.Body.String())
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c2); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c2); got.Code != http.StatusUnauthorized {
 		t.Fatalf("deleted session still valid: %d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c1); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c1); got.Code != http.StatusOK {
 		t.Fatalf("current session unexpectedly invalid: %d", got.Code)
 	}
 	if got, _ := deviceSessions(t, s, nil, ""); got.Code != http.StatusUnauthorized {
@@ -154,9 +149,8 @@ func TestDeviceSessionsListRevokeIsolation(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("bad bearer sessions status=%d", rec.Code)
 	}
-	_, bearerList := deviceSessions(t, s, nil, altKey)
-	if len(bearerList) != 1 || bearerList[0].Role != "substore" {
-		t.Fatalf("substore bearer list mismatch: %+v", bearerList)
+	if got, bearerList := deviceSessions(t, s, nil, altKey); got.Code == http.StatusOK || len(bearerList) != 0 {
+		t.Fatalf("legacy bearer session list status=%d list=%+v", got.Code, bearerList)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/auth/sessions", nil)
 	req.Host = adminSite
@@ -175,13 +169,13 @@ func TestDeviceSessionsLogoutReplayRestartAndLegacy(t *testing.T) {
 	if got := deviceLogout(t, s, c1, "https://evil.example"); got.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin logout status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c1); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c1); got.Code != http.StatusOK {
 		t.Fatalf("cross-origin logout revoked session: %d", got.Code)
 	}
 	if got := deviceLogout(t, s, c1, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("logout status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c1); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c1); got.Code != http.StatusUnauthorized {
 		t.Fatalf("copied cookie replay after logout status=%d", got.Code)
 	}
 
@@ -203,7 +197,7 @@ func TestDeviceSessionsLogoutReplayRestartAndLegacy(t *testing.T) {
 	cfg2.CacheDir = cfg.CacheDir
 	cfg2.ManagerBackendKey = cfg.ManagerBackendKey
 	s2 := openApp(t, cfg2)
-	if got := sessionGet(t, s2, "/api/v1/spaces", "", c2); got.Code != http.StatusOK {
+	if got := sessionGet(t, s2, "/api/v1/subscriptions", "", c2); got.Code != http.StatusOK {
 		t.Fatalf("session after restart status=%d", got.Code)
 	}
 	if got := deviceLogout(t, s2, c2, ""); got.Code != http.StatusNoContent {
@@ -216,12 +210,12 @@ func TestDeviceSessionsLogoutReplayRestartAndLegacy(t *testing.T) {
 	cfg3.CacheDir = cfg.CacheDir
 	cfg3.ManagerBackendKey = cfg.ManagerBackendKey
 	s3 := openApp(t, cfg3)
-	if got := sessionGet(t, s3, "/api/v1/spaces", "", c2); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s3, "/api/v1/subscriptions", "", c2); got.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked cookie replay after restart status=%d", got.Code)
 	}
 
 	legacy := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleMain, time.Now().Add(time.Hour).Unix())}
-	if got := sessionGet(t, s3, "/api/v1/spaces", "", legacy); got.Code != http.StatusOK {
+	if got := sessionGet(t, s3, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusOK {
 		t.Fatalf("legacy cookie migration status=%d body=%s", got.Code, got.Body.String())
 	}
 	w, legacyList := deviceSessions(t, s3, legacy, "")
@@ -231,7 +225,7 @@ func TestDeviceSessionsLogoutReplayRestartAndLegacy(t *testing.T) {
 	if got := deviceLogout(t, s3, legacy, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("legacy logout status=%d", got.Code)
 	}
-	if got := sessionGet(t, s3, "/api/v1/spaces", "", legacy); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s3, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy cookie replay after logout status=%d", got.Code)
 	}
 }
@@ -264,7 +258,7 @@ func TestDeviceSessionRequiresExistingRecord(t *testing.T) {
 	s.sessions.mu.Lock()
 	delete(s.sessions.records, key)
 	s.sessions.mu.Unlock()
-	if got := sessionGet(t, s, "/api/v1/spaces", "", cookie); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", cookie); got.Code != http.StatusUnauthorized {
 		t.Fatalf("missing session record accepted status=%d", got.Code)
 	}
 	s.sessions.mu.Lock()
@@ -284,7 +278,7 @@ func TestDeviceSessionRequiresExistingRecord(t *testing.T) {
 	cfg2.CacheDir = cfg.CacheDir
 	cfg2.ManagerBackendKey = cfg.ManagerBackendKey
 	s2 := openApp(t, cfg2)
-	if got := sessionGet(t, s2, "/api/v1/spaces", "", cookie); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s2, "/api/v1/subscriptions", "", cookie); got.Code != http.StatusUnauthorized {
 		t.Fatalf("cookie after missing store status=%d", got.Code)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -329,13 +323,13 @@ func TestDeviceSessionRevokeWriteFailureRollback(t *testing.T) {
 	if got := deviceLogout(t, s, c1, ""); got.Code != http.StatusServiceUnavailable {
 		t.Fatalf("logout write failure status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c1); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c1); got.Code != http.StatusOK {
 		t.Fatalf("logout failure did not rollback status=%d", got.Code)
 	}
 	if got := deviceDelete(t, s, id3, c2, ""); got.Code != http.StatusServiceUnavailable {
 		t.Fatalf("remote revoke write failure status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c3); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c3); got.Code != http.StatusOK {
 		t.Fatalf("remote revoke failure did not rollback status=%d", got.Code)
 	}
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
@@ -350,16 +344,16 @@ func TestDeviceSessionRevokeWriteFailureRollback(t *testing.T) {
 	if got := deviceLogout(t, s, c1, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("logout retry status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c1); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c1); got.Code != http.StatusUnauthorized {
 		t.Fatalf("logout retry session still valid status=%d", got.Code)
 	}
 	if got := deviceDelete(t, s, id3, c2, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("remote revoke retry status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c3); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c3); got.Code != http.StatusUnauthorized {
 		t.Fatalf("remote revoke retry session still valid status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", c2); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", c2); got.Code != http.StatusOK {
 		t.Fatalf("unrelated session broken status=%d", got.Code)
 	}
 }
@@ -384,13 +378,13 @@ func TestDeviceSessionCorruptStoreNotOverwritten(t *testing.T) {
 		t.Fatalf("login with corrupt store status=%d", w.Code)
 	}
 	legacy := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleMain, time.Now().Add(time.Hour).Unix())}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy cookie accepted on corrupt store status=%d", got.Code)
 	}
 	if got := deviceLogout(t, s, legacy, ""); got.Code != http.StatusServiceUnavailable {
 		t.Fatalf("logout on corrupt store status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", managerTestKey, nil); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", managerTestKey, nil); got.Code != http.StatusOK {
 		t.Fatalf("bearer broken on corrupt store status=%d", got.Code)
 	}
 	if got, _ := deviceSessions(t, s, nil, managerTestKey); got.Code != http.StatusServiceUnavailable {
@@ -458,7 +452,7 @@ func TestDeviceSessionCapacityAndLegacyTombstoneRetention(t *testing.T) {
 func TestDeviceSessionLegacyRemoteRevokeKeepsTombstone(t *testing.T) {
 	s := openApp(t, managerConfig(t))
 	legacy := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleMain, time.Now().Add(time.Hour).Unix())}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusOK {
 		t.Fatalf("legacy migration status=%d", got.Code)
 	}
 	w, list := deviceSessions(t, s, legacy, "")
@@ -468,7 +462,7 @@ func TestDeviceSessionLegacyRemoteRevokeKeepsTombstone(t *testing.T) {
 	if got := deviceDelete(t, s, list[0].ID, legacy, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("legacy remote revoke status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked legacy remigrated status=%d", got.Code)
 	}
 }
@@ -584,7 +578,7 @@ func TestDeviceSessionRecordRoleAndExpiryMismatch(t *testing.T) {
 	rec.Role = sessionRoleSubstore
 	s.sessions.records[key] = rec
 	s.sessions.mu.Unlock()
-	if got := sessionGet(t, s, "/api/v1/spaces", "", cookie); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", cookie); got.Code != http.StatusUnauthorized {
 		t.Fatalf("role mismatch accepted status=%d", got.Code)
 	}
 	s.sessions.mu.Lock()
@@ -593,7 +587,7 @@ func TestDeviceSessionRecordRoleAndExpiryMismatch(t *testing.T) {
 	rec.ExpiresAt++
 	s.sessions.records[key] = rec
 	s.sessions.mu.Unlock()
-	if got := sessionGet(t, s, "/api/v1/spaces", "", cookie); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", cookie); got.Code != http.StatusUnauthorized {
 		t.Fatalf("expiry mismatch accepted status=%d", got.Code)
 	}
 }
@@ -622,7 +616,7 @@ func TestDeviceSessionCreateWriteFailureRollback(t *testing.T) {
 	if w.Code != http.StatusOK || cookie == nil {
 		t.Fatalf("login retry status=%d cookie=%v", w.Code, cookie)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", cookie); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", cookie); got.Code != http.StatusOK {
 		t.Fatalf("session after retry status=%d", got.Code)
 	}
 }
@@ -632,7 +626,7 @@ func TestDeviceSessionLegacyRevokeWriteFailureRollback(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
 	legacy := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleMain, time.Now().Add(time.Hour).Unix())}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusOK {
 		t.Fatalf("legacy migration status=%d", got.Code)
 	}
 	path := filepath.Join(cfg.ManagerDataDir, "stepout-sessions.json")
@@ -649,7 +643,7 @@ func TestDeviceSessionLegacyRevokeWriteFailureRollback(t *testing.T) {
 	if got := deviceLogout(t, s, legacy, ""); got.Code != http.StatusServiceUnavailable {
 		t.Fatalf("legacy logout write failure status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusOK {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusOK {
 		t.Fatalf("legacy logout failure did not rollback status=%d", got.Code)
 	}
 	if err := os.Remove(path); err != nil {
@@ -661,7 +655,7 @@ func TestDeviceSessionLegacyRevokeWriteFailureRollback(t *testing.T) {
 	if got := deviceLogout(t, s, legacy, ""); got.Code != http.StatusNoContent {
 		t.Fatalf("legacy logout retry status=%d", got.Code)
 	}
-	if got := sessionGet(t, s, "/api/v1/spaces", "", legacy); got.Code != http.StatusUnauthorized {
+	if got := sessionGet(t, s, "/api/v1/subscriptions", "", legacy); got.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy logout retry replay status=%d", got.Code)
 	}
 }

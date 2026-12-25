@@ -145,23 +145,25 @@ func TestStudioAuditWriteCoverageAndRedaction(t *testing.T) {
 	}
 }
 
-// TestStudioAuditPersistenceRestartIsolationAndFailure 验证分空间隔离、0600/0700 落盘、重启载入与日志失败不影响响应。
+// TestStudioAuditPersistenceRestartIsolationAndFailure 验证单一审计根、旧入口排除、0600/0700 落盘、重启载入与日志失败不影响响应。
 func TestStudioAuditPersistenceRestartIsolationAndFailure(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
 	auditTestCreateSubscription(t, s, managerTestKey, "main-secret", "main-body-secret")
-	auditTestCreateSubscription(t, s, altKey, "sub-secret", "sub-body-secret")
+	legacyCreate := shortRequest(t, s, subSite, http.MethodPost, "/"+altKey+"/api/subs", "", `{"name":"legacy-secret","source":"local","content":"legacy-body-secret"}`)
+	if legacyCreate.Code != http.StatusCreated {
+		t.Fatalf("legacy compat create status=%d body=%s", legacyCreate.Code, legacyCreate.Body.String())
+	}
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/audit", altKey, "", "", "", nil); w.Code == http.StatusOK {
+		t.Fatalf("legacy key must not read audit: %d", w.Code)
+	}
 
 	mainResp, _ := auditTestList(t, s, managerTestKey, nil)
 	if len(mainResp.Items) != 1 || mainResp.Items[0].Action != "新建订阅" {
-		t.Fatalf("main space audit polluted: %+v", mainResp.Items)
-	}
-	subResp, _ := auditTestList(t, s, altKey, nil)
-	if len(subResp.Items) != 1 || subResp.Items[0].Action != "新建订阅" {
-		t.Fatalf("substore space audit polluted: %+v", subResp.Items)
+		t.Fatalf("single store audit polluted: %+v", mainResp.Items)
 	}
 
-	auditPath := filepath.Join(cfg.ManagerDataDir, "main", "audit", "operations.json")
+	auditPath := filepath.Join(cfg.ManagerDataDir, "substore", "audit", "operations.json")
 	info, err := os.Stat(auditPath)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatalf("audit file mode=%v err=%v", info, err)
@@ -174,7 +176,7 @@ func TestStudioAuditPersistenceRestartIsolationAndFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"main-secret", "main-body-secret", managerTestKey, "/api/v1"} {
+	for _, bad := range []string{"main-secret", "main-body-secret", "legacy-secret", managerTestKey, "/api/v1"} {
 		if strings.Contains(string(raw), bad) {
 			t.Fatalf("audit file leaked %q: %s", bad, raw)
 		}
@@ -186,10 +188,13 @@ func TestStudioAuditPersistenceRestartIsolationAndFailure(t *testing.T) {
 	if len(restarted.Items) != 1 || restarted.Items[0].Action != "新建订阅" || restarted.Items[0].Actor != "admin" {
 		t.Fatalf("audit not reloaded after restart: %+v", restarted.Items)
 	}
+	if w := shortRequest(t, s2, subSite, http.MethodGet, "/"+altKey+"/api/sub/legacy-secret", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("legacy resource lost after restart status=%d body=%s", w.Code, w.Body.String())
+	}
 
 	cfg2 := managerConfig(t)
 	s3 := openApp(t, cfg2)
-	blocked := filepath.Join(cfg2.ManagerDataDir, "main", "audit")
+	blocked := filepath.Join(cfg2.ManagerDataDir, "substore", "audit")
 	if err := os.WriteFile(blocked, []byte("block"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -282,25 +287,36 @@ func TestRestorePreviewStudioRoute(t *testing.T) {
 		map[string]string{"Content-Type": "application/gzip"}); w.Code != http.StatusForbidden {
 		t.Fatalf("automation token preview status=%d", w.Code)
 	}
-	auditTestCreateSubscription(t, s, altKey, "sub-preview", "sub-body")
-	subBackup := scopedDo(t, s, http.MethodPost, "/api/v1/backups", altKey, "", "", "{}", nil)
-	if subBackup.Code != http.StatusCreated {
-		t.Fatalf("substore backup status=%d body=%s", subBackup.Code, subBackup.Body.String())
+	auditTestCreateSubscription(t, s, managerTestKey, "second-preview", "second-body")
+	secondBackup := scopedDo(t, s, http.MethodPost, "/api/v1/backups", managerTestKey, "", "", "{}", nil)
+	if secondBackup.Code != http.StatusCreated {
+		t.Fatalf("second backup status=%d body=%s", secondBackup.Code, secondBackup.Body.String())
 	}
-	var subInfo struct {
+	var secondInfo struct {
 		Name string `json:"name"`
 	}
-	if err := json.Unmarshal(subBackup.Body.Bytes(), &subInfo); err != nil || subInfo.Name == "" {
-		t.Fatalf("substore backup body=%s", subBackup.Body.String())
+	if err := json.Unmarshal(secondBackup.Body.Bytes(), &secondInfo); err != nil || secondInfo.Name == "" {
+		t.Fatalf("second backup body=%s", secondBackup.Body.String())
 	}
-	subDownload := scopedDo(t, s, http.MethodGet, "/api/v1/backups/"+subInfo.Name, altKey, "", "", "", nil)
-	if subDownload.Code != http.StatusOK {
-		t.Fatalf("substore download status=%d", subDownload.Code)
+	if secondInfo.Name == info.Name {
+		t.Fatalf("second backup reused name %q", secondInfo.Name)
 	}
-	subPreview := scopedDo(t, s, http.MethodPost, "/api/v1/restore/preview", altKey, "", "", subDownload.Body.String(),
+	secondDownload := scopedDo(t, s, http.MethodGet, "/api/v1/backups/"+secondInfo.Name, managerTestKey, "", "", "", nil)
+	if secondDownload.Code != http.StatusOK {
+		t.Fatalf("second download status=%d", secondDownload.Code)
+	}
+	secondPreview := scopedDo(t, s, http.MethodPost, "/api/v1/restore/preview", managerTestKey, "", "", secondDownload.Body.String(),
 		map[string]string{"Content-Type": "application/gzip"})
-	if subPreview.Code != http.StatusOK {
-		t.Fatalf("substore preview status=%d body=%s", subPreview.Code, subPreview.Body.String())
+	if secondPreview.Code != http.StatusOK {
+		t.Fatalf("second preview status=%d body=%s", secondPreview.Code, secondPreview.Body.String())
+	}
+	var pv2 struct {
+		Subscriptions int    `json:"subscriptions"`
+		Unchanged     int    `json:"unchanged"`
+		Fingerprint   string `json:"fingerprint"`
+	}
+	if err := json.Unmarshal(secondPreview.Body.Bytes(), &pv2); err != nil || pv2.Subscriptions != 3 || pv2.Unchanged != 3 || pv2.Fingerprint == "" {
+		t.Fatalf("second preview body=%s err=%v", secondPreview.Body.String(), err)
 	}
 	if got := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+id, managerTestKey, "", "", "", nil); got.Code != http.StatusOK {
 		t.Fatalf("main resource changed after previews status=%d", got.Code)

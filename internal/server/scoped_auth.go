@@ -39,22 +39,15 @@ func (s *Server) authorizeScopedToken(w http.ResponseWriter, r *http.Request, to
 	return true
 }
 
-// scopedRoleKey 返回角色当前有效的管理密钥，子站未启用时返回空串。
+// scopedRoleKey 仅为唯一主管理员角色返回当前管理密钥，旧子站记录不再有效。
 func (s *Server) scopedRoleKey(role string) string {
-	if role == sessionRoleMain {
-		return s.cfg.ManagerBackendKey
-	}
-	if role != sessionRoleSubstore {
+	if role != sessionRoleMain {
 		return ""
 	}
-	key, _, secondary := s.spaceSnapshot()
-	if secondary == nil {
-		return ""
-	}
-	return key
+	return s.cfg.ManagerBackendKey
 }
 
-// scopedBindingValid 校验令牌绑定的命名空间与管理密钥代际仍然匹配。
+// scopedBindingValid 校验令牌绑定主管理员角色且与当前主密钥代际仍然匹配。
 func (s *Server) scopedBindingValid(rec scopedTokenRecord) bool {
 	key := s.scopedRoleKey(rec.Role)
 	if key == "" {
@@ -77,20 +70,11 @@ func scopedPathAllowed(r *http.Request, rec scopedTokenRecord) bool {
 	return r.Method == http.MethodPut && rec.Permission == "write"
 }
 
-// dispatchScoped 将已限权的受限令牌请求交给对应空间的现有 Studio 处理器。
+// dispatchScoped 将已限权的主管理员受限令牌请求交给唯一 Studio 处理器。
 func (s *Server) dispatchScoped(w http.ResponseWriter, r *http.Request, role string) {
-	if role == sessionRoleMain {
-		if s.management == nil {
-			http.NotFound(w, r)
-			return
-		}
-		s.management.Studio(w, r)
-		return
-	}
-	_, _, secondary := s.spaceSnapshot()
-	if secondary == nil {
+	if role != sessionRoleMain || s.management == nil {
 		http.NotFound(w, r)
 		return
 	}
-	secondary.Studio(w, r)
+	s.management.Studio(w, r)
 }

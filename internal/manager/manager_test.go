@@ -89,13 +89,7 @@ func TestBackendKeyAndOrigin(t *testing.T) {
 			t.Fatalf("unauthorized %s=%d", method, r.Code)
 		}
 	}
-	r := request(t, h, "GET", "/manage/"+testKey+"/", nil)
-	if r.Code != 200 || !strings.Contains(r.Body.String(), "订阅与文件管理") {
-		t.Fatal("missing UI")
-	}
-	if r.Header().Get("Access-Control-Allow-Origin") != "" || r.Header().Get("Referrer-Policy") != "no-referrer" {
-		t.Fatal("unsafe management headers")
-	}
+	assertLegacyManageRedirect(t, h)
 	req := httptest.NewRequest("GET", "/manage/"+testKey+"/api/files", nil)
 	req.Header.Set("Origin", "https://evil.example")
 	rec := httptest.NewRecorder()

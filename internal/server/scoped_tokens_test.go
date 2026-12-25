@@ -97,7 +97,7 @@ func TestScopedTokenLifecycleAndIsolation(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
 	mainID := scopedCreateResource(t, s, managerTestKey, "subscriptions", "main-sub", "main-v1")
-	subID := scopedCreateResource(t, s, altKey, "subscriptions", "sub-sub", "sub-v1")
+	otherID := scopedCreateResource(t, s, managerTestKey, "subscriptions", "other-sub", "other-v1")
 	mainTok := scopedIssue(t, s, managerTestKey, nil,
 		`{"name":"main-read","kind":"subscriptions","resourceId":"`+mainID+`","permission":"read","days":7}`)
 	if mainTok.Token == mainTok.ID || len(mainTok.Token) < 40 {
@@ -127,7 +127,7 @@ func TestScopedTokenLifecycleAndIsolation(t *testing.T) {
 	}
 	w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+mainID, mainTok.Token, "", "", "", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "main-v1") {
-		t.Fatalf("main token read status=%d body=%s", w.Code, w.Body.String())
+		t.Fatalf("token read status=%d body=%s", w.Code, w.Body.String())
 	}
 	rows = scopedList(t, s, managerTestKey, nil)
 	if len(rows) != 1 || !rows[0].Used {
@@ -136,27 +136,30 @@ func TestScopedTokenLifecycleAndIsolation(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, rows[0].LastUsedAt); err != nil {
 		t.Fatalf("lastUsedAt not RFC3339: %q", rows[0].LastUsedAt)
 	}
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+subID, mainTok.Token, "", "", "", nil); w.Code != http.StatusForbidden {
-		t.Fatalf("main token on substore resource status=%d", w.Code)
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+otherID, mainTok.Token, "", "", "", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("token on other resource status=%d", w.Code)
 	}
-	subTok := scopedIssue(t, s, altKey, nil,
-		`{"name":"sub-read","kind":"subscriptions","resourceId":"`+subID+`","permission":"read","days":3}`)
-	subRows := scopedList(t, s, altKey, nil)
-	if len(subRows) != 1 || subRows[0].ID != subTok.ID {
-		t.Fatalf("unexpected substore list: %+v", subRows)
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/api-tokens", altKey, "", "", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy key token list status=%d body=%s", w.Code, w.Body.String())
 	}
-	mainView := scopedList(t, s, managerTestKey, map[string]string{"X-Stepout-Space": "substore"})
-	if len(mainView) != 1 || mainView[0].ID != subTok.ID {
-		t.Fatalf("main space switch list: %+v", mainView)
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/api-tokens", managerTestKey, "", "", "", map[string]string{"X-Stepout-Space": "substore"}); w.Code != http.StatusBadRequest {
+		t.Fatalf("space header token list status=%d body=%s", w.Code, w.Body.String())
 	}
-	if rows := scopedList(t, s, managerTestKey, nil); len(rows) != 1 || rows[0].ID != mainTok.ID {
-		t.Fatalf("main list polluted: %+v", rows)
+	otherTok := scopedIssue(t, s, managerTestKey, nil,
+		`{"name":"other-read","kind":"subscriptions","resourceId":"`+otherID+`","permission":"read","days":3}`)
+	all := scopedList(t, s, managerTestKey, nil)
+	listed := map[string]bool{}
+	for _, row := range all {
+		listed[row.ID] = true
 	}
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+subID, subTok.Token, "", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "sub-v1") {
-		t.Fatalf("sub token read status=%d body=%s", w.Code, w.Body.String())
+	if len(all) != 2 || !listed[mainTok.ID] || !listed[otherTok.ID] {
+		t.Fatalf("single store token list mismatch: %+v", all)
 	}
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+mainID, subTok.Token, "", "", "", nil); w.Code != http.StatusForbidden {
-		t.Fatalf("sub token on main resource status=%d", w.Code)
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+otherID, otherTok.Token, "", "", "", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "other-v1") {
+		t.Fatalf("other token read status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions/"+mainID, otherTok.Token, "", "", "", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("other token on main resource status=%d", w.Code)
 	}
 	denied := []struct {
 		method string
@@ -164,7 +167,10 @@ func TestScopedTokenLifecycleAndIsolation(t *testing.T) {
 		body   string
 	}{
 		{http.MethodGet, "/api/v1/api-tokens", ""},
+		{http.MethodGet, "/api/v1/backend", ""},
 		{http.MethodGet, "/api/v1/spaces", ""},
+		{http.MethodGet, "/api/v1/passkeys", ""},
+		{http.MethodGet, "/api/v1/audit", ""},
 		{http.MethodGet, "/api/v1/subscriptions/" + mainID + "/export", ""},
 		{http.MethodGet, "/api/v1/subscriptions/" + mainID + "?x=1", ""},
 		{http.MethodGet, "/api/v1/sub/anything", ""},
@@ -178,14 +184,17 @@ func TestScopedTokenLifecycleAndIsolation(t *testing.T) {
 		}
 	}
 	_, cookie := sessionLogin(t, s, managerTestKey, true)
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/spaces", mainTok.Token, cookie.Value, "", "", nil); w.Code != http.StatusForbidden {
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/backend", mainTok.Token, cookie.Value, "", "", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("scoped token downgraded to cookie status=%d", w.Code)
 	}
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/spaces", "invalid-token", cookie.Value, "", "", nil); w.Code != http.StatusUnauthorized {
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/backend", "invalid-token", cookie.Value, "", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("invalid bearer downgraded to cookie status=%d", w.Code)
 	}
-	if w := scopedDo(t, s, http.MethodGet, "/api/v1/spaces", managerTestKey, "", "", "", nil); w.Code != http.StatusOK {
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/subscriptions", managerTestKey, "", "", "", nil); w.Code != http.StatusOK {
 		t.Fatalf("management bearer compatibility status=%d", w.Code)
+	}
+	if w := scopedDo(t, s, http.MethodGet, "/api/v1/spaces", managerTestKey, "", "", "", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("legacy spaces endpoint must be offline status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -241,28 +250,44 @@ func TestScopedTokenRestartRotationAndExpiry(t *testing.T) {
 	cfg := managerConfig(t)
 	s := openApp(t, cfg)
 	mainID := scopedCreateResource(t, s, managerTestKey, "subscriptions", "restart-main", "m1")
-	subID := scopedCreateResource(t, s, altKey, "files", "restart-sub", "s1")
+	fileID := scopedCreateResource(t, s, managerTestKey, "files", "restart-file", "f1")
 	mainTok := scopedIssue(t, s, managerTestKey, nil,
 		`{"name":"main","kind":"subscriptions","resourceId":"`+mainID+`","permission":"read","days":10}`)
-	subTok := scopedIssue(t, s, altKey, nil,
-		`{"name":"sub","kind":"files","resourceId":"`+subID+`","permission":"read","days":10}`)
+	fileTok := scopedIssue(t, s, managerTestKey, nil,
+		`{"name":"file","kind":"files","resourceId":"`+fileID+`","permission":"read","days":10}`)
 	s.Shutdown(context.Background())
 	s2 := openApp(t, cfg)
 	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/subscriptions/"+mainID, mainTok.Token, "", "", "", nil); w.Code != http.StatusOK {
 		t.Fatalf("main token after restart status=%d", w.Code)
 	}
-	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/files/"+subID, subTok.Token, "", "", "", nil); w.Code != http.StatusOK {
-		t.Fatalf("sub token after restart status=%d", w.Code)
+	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/files/"+fileID, fileTok.Token, "", "", "", nil); w.Code != http.StatusOK {
+		t.Fatalf("file token after restart status=%d", w.Code)
 	}
-	rotate := scopedDo(t, s2, http.MethodPut, "/api/v1/spaces/substore", managerTestKey, "", "", `{"rotate":true}`, nil)
+	rotate := scopedDo(t, s2, http.MethodPut, "/api/v1/backend", managerTestKey, "", "", `{"rotate":true}`, nil)
 	if rotate.Code != http.StatusOK {
-		t.Fatalf("rotate substore status=%d body=%s", rotate.Code, rotate.Body.String())
+		t.Fatalf("rotate backend status=%d body=%s", rotate.Code, rotate.Body.String())
 	}
-	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/files/"+subID, subTok.Token, "", "", "", nil); w.Code != http.StatusUnauthorized {
-		t.Fatalf("sub token after rotation status=%d", w.Code)
+	var rotated struct {
+		Key     string `json:"key"`
+		Enabled bool   `json:"enabled"`
+	}
+	if err := json.Unmarshal(rotate.Body.Bytes(), &rotated); err != nil || !rotated.Enabled || rotated.Key == "" || rotated.Key == altKey || rotated.Key == managerTestKey {
+		t.Fatalf("unexpected rotated backend body=%s", rotate.Body.String())
+	}
+	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/files/"+fileID, fileTok.Token, "", "", "", nil); w.Code != http.StatusOK {
+		t.Fatalf("file token affected by backend rotation status=%d", w.Code)
 	}
 	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/subscriptions/"+mainID, mainTok.Token, "", "", "", nil); w.Code != http.StatusOK {
-		t.Fatalf("main token affected by sub rotation status=%d", w.Code)
+		t.Fatalf("subscription token affected by backend rotation status=%d", w.Code)
+	}
+	if w := scopedDo(t, s2, http.MethodGet, "/api/v1/api-tokens", rotated.Key, "", "", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("rotated legacy key token list status=%d", w.Code)
+	}
+	if w := shortRequest(t, s2, subSite, http.MethodGet, "/"+altKey+"/api/files", "", ""); w.Code == http.StatusOK {
+		t.Fatal("old legacy key still accepted after rotation")
+	}
+	if w := shortRequest(t, s2, subSite, http.MethodGet, "/"+rotated.Key+"/api/files", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("rotated legacy key compat status=%d body=%s", w.Code, w.Body.String())
 	}
 	s2.Shutdown(context.Background())
 
@@ -273,7 +298,10 @@ func TestScopedTokenRestartRotationAndExpiry(t *testing.T) {
 	cfg3.ManagerBackendKey = rotatedKey
 	s3 := openApp(t, cfg3)
 	if w := scopedDo(t, s3, http.MethodGet, "/api/v1/subscriptions/"+mainID, mainTok.Token, "", "", "", nil); w.Code != http.StatusUnauthorized {
-		t.Fatalf("main token after key rotation status=%d", w.Code)
+		t.Fatalf("subscription token after main key rotation status=%d", w.Code)
+	}
+	if w := scopedDo(t, s3, http.MethodGet, "/api/v1/files/"+fileID, fileTok.Token, "", "", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("file token after main key rotation status=%d", w.Code)
 	}
 	s3.Shutdown(context.Background())
 

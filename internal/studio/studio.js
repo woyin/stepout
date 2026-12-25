@@ -18,28 +18,26 @@
   var MASK_TEXT = '••••••••';
   var SECRET_REVEAL_MS = 30000;
   var VIEW_META = {
-    overview: { title: '首页概览', subtitle: '汇总当前空间的资源数量、最近刷新、异常与待处理任务。' },
+    overview: { title: '首页概览', subtitle: '汇总资源数量、最近刷新、异常与待处理任务。' },
     subscriptions: { title: '订阅管理', subtitle: '管理本地与远程订阅、节点处理、定时刷新、脚本、模板、流量与多目标导出。' },
     collections: { title: '组合订阅', subtitle: '将多个订阅按顺序组合，统一处理节点、脚本与多目标导出。' },
     files: { title: '文件管理', subtitle: '管理本地文本与远程文件，支持预览、导出与基础分享。' },
-    convert: { title: '规则与重写转换', subtitle: '在线将 Quantumult X、Surge、Loon、Stash 规则集或重写模块转换为目标客户端格式。' },
     tokens: { title: '分享与令牌', subtitle: '签发 sub / col / file 限次或限时令牌，查看授权列表并撤销令牌。' },
-    system: { title: '我的与系统', subtitle: '查看运行状态，管理备份、同步、后端地址和空间密钥。' }
+    system: { title: '我的与系统', subtitle: '查看运行状态，管理备份、同步、后端凭据与公开分享源。' }
   };
   var VIEW_SECTIONS = {
     overview: 'viewOverview',
     subscriptions: 'viewSubscriptions',
     collections: 'viewCollections',
     files: 'viewFiles',
-    convert: 'viewConvert',
     tokens: 'viewTokens',
     system: 'viewSystem'
   };
 
   var state = {
     key: '',
-    space: 'main',
-    spaces: { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' },
+    sessionEpoch: 0,
+    backend: { host: '', key: '', enabled: false, publicOrigin: '', loaded: false },
     view: 'overview',
     items: { subscriptions: [], collections: [], files: [], tokens: [] },
     sessions: [],
@@ -66,11 +64,10 @@
     restore: null,
     restoreSeq: 0,
     audit: { items: [], loading: false, loaded: false, seq: 0, error: '' },
-    convertResult: '',
     toastTimer: 0,
-    maskTimers: { backend: 0, substore: 0, tokenShort: 0 },
+    maskTimers: { backend: 0, tokenShort: 0 },
     editorSecrets: { urls: { masked: false, value: '' }, headers: { masked: false, value: '' } },
-    nodes: { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', space: '', steps: [], data: null },
+    nodes: { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', steps: [], data: null },
     pendingExclude: null,
     nodesSeq: 0
   };
@@ -223,9 +220,6 @@
     }
     if (state.key) {
       headers.Authorization = 'Bearer ' + state.key;
-    }
-    if (state.space === 'substore' && !opts.skipSpace) {
-      headers['X-Stepout-Space'] = 'substore';
     }
     var init = {
       method: method,
@@ -470,72 +464,24 @@
     });
   }
 
-  function firstString() {
-    for (var i = 0; i < arguments.length; i += 1) {
-      if (typeof arguments[i] === 'string' && arguments[i]) {
-        return arguments[i];
-      }
-    }
-    return '';
+  // validBackendKey 校验独立 Backend Key 为 32–128 位 URL 安全字符。
+  function validBackendKey(key) {
+    return /^[A-Za-z0-9_-]{32,128}$/.test(key);
   }
 
-  function normalizeSpaces(data) {
-    var raw = data && typeof data === 'object' ? data : {};
-    var sub = raw.substore && typeof raw.substore === 'object' ? raw.substore : null;
-    var info = sub || raw;
-    var available = true;
-    if (raw.available === false || raw.enabled === false || raw.substore === false) {
-      available = false;
-    }
-    if (info && info.enabled === false) {
-      available = false;
-    }
-    if (Array.isArray(raw.spaces)) {
-      var found = false;
-      for (var i = 0; i < raw.spaces.length; i += 1) {
-        var item = raw.spaces[i];
-        if (item === 'substore' || item === 'sub-store' || (item && item.id === 'substore') || (item && item.name === 'substore')) {
-          found = true;
-          if (item && typeof item === 'object') {
-            if (item.enabled === false || item.available === false) {
-              available = false;
-            }
-            if (!info || info === raw) {
-              info = item;
-            }
-          }
-        }
-      }
-      if (!found && raw.main !== true) {
-        available = false;
-      }
-    }
-    var main = raw.main && typeof raw.main === 'object' ? raw.main : {};
-    var key = firstString(info && info.key, info && info.substoreKey, info && info.secret, raw.substoreKey, raw.key);
-    var mainPath = firstString(main.backendUrlPath, raw.mainBackendUrlPath);
-    var subPath = firstString(sub && sub.backendUrlPath, raw.substoreBackendUrlPath, info && info !== raw ? info.backendUrlPath : '');
-    var mainHost = firstString(main.host, raw.mainHost);
-    var subHost = firstString(sub && sub.host, raw.substoreHost);
-    return { available: available, key: key, raw: raw, mainPath: mainPath, subPath: subPath, mainHost: mainHost, subHost: subHost, error: '' };
-  }
-
-  function buildBackendURL(path) {
-    var rawPath = typeof path === 'string' ? path.trim() : '';
-    if (!rawPath) {
+  // buildCompatURL 由独立 API 域与 Backend Key 构造旧兼容 API 地址，缺失或非法时返回空串。
+  function buildCompatURL(host, key) {
+    var rawHost = typeof host === 'string' ? host.trim() : '';
+    var rawKey = typeof key === 'string' ? key.trim() : '';
+    if (!rawHost || !validBackendKey(rawKey)) {
       return '';
     }
-    var cleaned = rawPath.replace(/\/+$/, '');
-    if (cleaned.slice(-4) === '/api') {
-      cleaned = cleaned.slice(0, -4);
+    var cleaned = rawHost.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\//, '').replace(/\/+$/, '');
+    if (!cleaned || /[\s/?#@]/.test(cleaned)) {
+      return '';
     }
-    cleaned = cleaned.replace(/\/+$/, '');
-    if (!cleaned) {
-      return location.origin + '/';
-    }
-    if (cleaned.charAt(0) !== '/') {
-      cleaned = '/' + cleaned;
-    }
-    return location.origin + cleaned;
+    var loopback = /^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(cleaned);
+    return (loopback ? 'http:' : 'https:') + '//' + cleaned + '/' + rawKey + '/api';
   }
 
   function setSecretButton(buttonId, visible, showLabel, hideLabel) {
@@ -548,13 +494,18 @@
     btn.setAttribute('aria-pressed', visible ? 'true' : 'false');
   }
 
+  // setBackendVisible 同步掩码独立 Backend Key 与兼容 API 地址，显示 30 秒后自动隐藏。
   function setBackendVisible(visible) {
-    var input = el('backendUrlInput');
-    if (!input) {
-      return;
+    var keyInput = el('backendKeyInput');
+    var urlInput = el('backendUrlInput');
+    if (keyInput) {
+      keyInput.type = visible ? 'text' : 'password';
     }
-    input.type = visible ? 'text' : 'password';
-    setSecretButton('toggleBackendUrlBtn', visible, '显示后端地址', '隐藏后端地址');
+    if (urlInput) {
+      urlInput.type = visible ? 'text' : 'password';
+    }
+    setSecretButton('toggleBackendKeyBtn', visible, '显示独立 Backend Key', '隐藏独立 Backend Key');
+    setSecretButton('toggleBackendUrlBtn', visible, '显示兼容 API 地址', '隐藏兼容 API 地址');
     window.clearTimeout(state.maskTimers.backend);
     state.maskTimers.backend = 0;
     if (visible) {
@@ -564,50 +515,85 @@
     }
   }
 
-  function toggleBackendUrl() {
-    var input = el('backendUrlInput');
-    setBackendVisible(!!input && input.type !== 'text');
+  // toggleBackendVisible 在明文与掩码之间切换独立凭据的可见性。
+  function toggleBackendVisible() {
+    var keyInput = el('backendKeyInput');
+    setBackendVisible(!!keyInput && keyInput.type !== 'text');
   }
 
-  function setSubstoreVisible(visible) {
-    var input = el('substoreKeyInput');
-    if (!input) {
-      return;
+  // clearBackendSensitive 立即清理界面与内存中的独立 Backend Key，保留非敏感的域名与公开分享源。
+  function clearBackendSensitive() {
+    state.backend.key = '';
+    var keyInput = el('backendKeyInput');
+    if (keyInput) {
+      keyInput.value = '';
     }
-    input.type = visible ? 'text' : 'password';
-    setSecretButton('toggleSubstoreKeyBtn', visible, '显示子站密钥', '隐藏子站密钥');
-    window.clearTimeout(state.maskTimers.substore);
-    state.maskTimers.substore = 0;
-    if (visible) {
-      state.maskTimers.substore = window.setTimeout(function () {
-        setSubstoreVisible(false);
-      }, SECRET_REVEAL_MS);
+    var urlInput = el('backendUrlInput');
+    if (urlInput) {
+      urlInput.value = '';
     }
-  }
-
-  function toggleSubstoreKey() {
-    var input = el('substoreKeyInput');
-    setSubstoreVisible(!!input && input.type !== 'text');
+    var error = el('backendError');
+    if (error) {
+      error.hidden = true;
+      error.textContent = '';
+    }
+    setBackendVisible(false);
   }
 
   function hideGlobalSecrets() {
     setBackendVisible(false);
-    setSubstoreVisible(false);
+    clearBackendSensitive();
     setTokenShortVisible(false);
   }
 
-  // currentSpaceOrigin 返回当前空间对外使用的源地址，主空间与子站分别取各自 host，缺失时回退当前页面源。
-  function currentSpaceOrigin() {
-    var host = state.space === 'substore' ? state.spaces.subHost : state.spaces.mainHost;
-    host = typeof host === 'string' ? host.trim() : '';
-    if (!host) {
-      return location.origin;
+  // hostOf 提取域名与可选端口，无法解析时返回空串。
+  function hostOf(value) {
+    var text = typeof value === 'string' ? value.trim() : '';
+    if (!text) {
+      return '';
     }
-    if (host === location.host) {
-      return location.origin;
+    try {
+      var parsed = new URL(text.indexOf('//') !== -1 ? text : 'https:' + '//' + text);
+      return parsed.host.toLowerCase();
+    } catch (ignored) {
+      return '';
     }
-    var loopback = /^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host);
-    return (loopback ? 'http:' : 'https:') + '//' + host;
+  }
+
+  // validPublicOrigin 校验公开分享源，仅接受空值回退或与可信工作台同源且无凭据、路径的 http/https 源。
+  function validPublicOrigin(origin) {
+    var text = typeof origin === 'string' ? origin.trim() : '';
+    if (!text) {
+      return '';
+    }
+    var parsed;
+    try {
+      parsed = new URL(text);
+    } catch (ignored) {
+      return '';
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return '';
+    }
+    if (parsed.pathname !== '/' && parsed.pathname !== '') {
+      return '';
+    }
+    var legacyHost = hostOf(state.backend.host);
+    if (legacyHost && parsed.host.toLowerCase() === legacyHost) {
+      return '';
+    }
+    if (parsed.origin !== location.origin) {
+      return '';
+    }
+    return parsed.origin;
+  }
+
+  // publicShareOrigin 返回公开分享使用的源：优先使用校验过的 publicOrigin，未设置或非法时回退可信同源。
+  function publicShareOrigin() {
+    return validPublicOrigin(state.backend.publicOrigin) || location.origin;
   }
 
   // setTokenShortVisible 控制新签发短链接的显示与掩码，显示后 30 秒自动隐藏。
@@ -627,7 +613,7 @@
     }
   }
 
-  // renderTokenShort 用当前空间域名渲染服务端返回的短路径，未提供短路径时隐藏区域。
+  // renderTokenShort 用校验过的公开分享源渲染服务端返回的短路径，未提供短路径时隐藏区域。
   function renderTokenShort(shortPath) {
     var wrap = el('tokenShortWrap');
     var value = el('tokenShortValue');
@@ -641,18 +627,18 @@
       wrap.hidden = true;
       return;
     }
-    // 服务端短路径约定为 /share/s/{alias}/{token}，这里只拼接当前空间域名。
+    // 服务端短路径约定为 /share/s/{alias}/{token}，这里只拼接校验过的公开分享源。
     if (raw.charAt(0) !== '/') {
       raw = '/' + raw;
     }
-    var full = currentSpaceOrigin() + raw;
+    var full = publicShareOrigin() + raw;
     state.issuedShort = full;
     value.value = full;
     wrap.hidden = false;
     setTokenShortVisible(false);
   }
 
-  // clearTokenSensitive 清除仅交付一次的令牌明文与短链接，切换空间、退出登录或离开令牌视图时调用。
+  // clearTokenSensitive 清除仅交付一次的令牌明文与短链接，切换视图、退出登录或离开令牌视图时调用。
   function clearTokenSensitive() {
     state.issuedToken = '';
     state.issuedShort = '';
@@ -751,61 +737,143 @@
     return cfg.masked ? cfg.value : input.value;
   }
 
-  function updateSpaceUI() {
-    var select = el('spaceSelect');
-    if (!select) {
-      return;
-    }
-    var option = select.querySelector('option[value="substore"]');
-    if (option) {
-      option.disabled = !state.spaces.available;
-      option.textContent = state.spaces.available ? 'Sub-Store 独立空间' : 'Sub-Store 独立空间（不可用）';
-    }
-    if (state.space === 'substore' && !state.spaces.available) {
-      state.space = 'main';
-    }
-    select.value = state.space;
-    var passkeyPanel = el('passkeyPanel');
-    if (passkeyPanel) {
-      passkeyPanel.hidden = state.space !== 'main';
-    }
-    var status = el('spaceStatus');
-    if (status) {
-      status.textContent = state.space === 'substore' ? '当前：Sub-Store 独立空间' : '当前：主空间';
-    }
-    var info = el('spaceInfo');
+  // applyBackendPayload 合并 GET/PUT /backend 返回的裸 JSON，保存独立 API 域、启用状态、公开分享源与 Backend Key。
+  function applyBackendPayload(data) {
+    var raw = data && typeof data === 'object' ? data : {};
+    state.backend.host = typeof raw.host === 'string' ? raw.host.trim() : '';
+    state.backend.enabled = raw.enabled === true;
+    state.backend.publicOrigin = typeof raw.publicOrigin === 'string' ? raw.publicOrigin.trim() : '';
+    state.backend.key = typeof raw.key === 'string' ? raw.key : '';
+    state.backend.loaded = true;
+  }
+
+  // applyBackendMeta 只更新非敏感的公开分享源与启用状态，忽略响应中的 Backend Key。
+  function applyBackendMeta(data) {
+    var raw = data && typeof data === 'object' ? data : {};
+    state.backend.host = typeof raw.host === 'string' ? raw.host.trim() : '';
+    state.backend.enabled = raw.enabled === true;
+    state.backend.publicOrigin = typeof raw.publicOrigin === 'string' ? raw.publicOrigin.trim() : '';
+    state.backend.loaded = state.backend.loaded || !!raw.host || !!raw.publicOrigin || raw.enabled === true || raw.enabled === false;
+  }
+
+  // renderBackend 渲染独立凭据面板；includeKey 为假时不回显 Backend Key 与兼容地址。
+  function renderBackend(includeKey) {
+    var info = el('backendInfo');
     if (info) {
-      if (state.spaces.available) {
-        info.textContent = 'Sub-Store 独立空间已启用，可直接修改或一键轮换密钥。';
-      } else if (state.spaces.error) {
-        info.textContent = 'Sub-Store 独立空间不可用：' + state.spaces.error;
+      if (!state.backend.loaded) {
+        info.textContent = '尚未读取凭据。';
+      } else if (includeKey && state.backend.key) {
+        info.textContent = state.backend.enabled ? '独立 API 已启用，凭据已读取。' : '独立 API 未启用，凭据已读取。';
       } else {
-        info.textContent = 'Sub-Store 独立空间不可用或未配置独立密钥。';
+        info.textContent = state.backend.enabled ? '独立 API 已启用。' : '独立 API 未启用或未配置独立密钥。';
       }
     }
-    var keyInput = el('substoreKeyInput');
-    if (keyInput && document.activeElement !== keyInput) {
-      keyInput.value = state.spaces.key || '';
+    var hostInput = el('backendHostValue');
+    if (hostInput) {
+      hostInput.value = state.backend.host;
     }
-    var backendInput = el('backendUrlInput');
-    if (backendInput) {
-      var rawPath = state.space === 'substore' ? state.spaces.subPath : state.spaces.mainPath;
-      backendInput.value = buildBackendURL(rawPath) || (location.origin + '/');
+    var originInput = el('backendPublicOriginValue');
+    if (originInput) {
+      originInput.value = state.backend.publicOrigin;
+    }
+    var keyInput = el('backendKeyInput');
+    if (keyInput) {
+      keyInput.value = includeKey ? (state.backend.key || '') : '';
+    }
+    var urlInput = el('backendUrlInput');
+    if (urlInput) {
+      urlInput.value = includeKey ? buildCompatURL(state.backend.host, state.backend.key) : '';
+    }
+    setBackendVisible(false);
+  }
+
+  // resetBackendState 清空独立凭据面板的内存状态与输入框，退出登录或重置数据时调用。
+  function resetBackendState() {
+    state.backend = { host: '', key: '', enabled: false, publicOrigin: '', loaded: false };
+    renderBackend(false);
+  }
+
+  // loadBackendMeta 读取非敏感的公开分享源与启用状态，不展示 Backend Key。
+  async function loadBackendMeta() {
+    try {
+      var data = await request('/backend');
+      applyBackendMeta(data);
+      renderBackend(false);
+    } catch (ignored) {
+      // 会话失效或接口暂不可用时保留同源回退，不阻塞工作台渲染
     }
   }
 
-  async function loadSpaces() {
+  // loadBackend 按需读取独立凭据并在面板中掩码展示，失败时显示错误。
+  async function loadBackend() {
+    var errorBox = el('backendError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
     try {
-      var data = await request('/spaces', { skipSpace: true });
-      state.spaces = normalizeSpaces(data);
+      var data = await request('/backend');
+      applyBackendPayload(data);
+      renderBackend(true);
     } catch (error) {
       if (error && error.status === 401) {
         lockSession(describeError(error));
         return;
       }
-      state.spaces = { available: false, key: '', raw: null, mainPath: '', subPath: '', mainHost: '', subHost: '', error: describeError(error) };
+      renderBackend(false);
+      handleError(error, errorBox);
     }
-    updateSpaceUI();
+  }
+
+  // saveBackendKey 提交自定义独立 Backend Key 并热更新，成功后重新读取。
+  async function saveBackendKey() {
+    var errorBox = el('backendError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var key = el('backendKeyInput').value.trim();
+    if (!validBackendKey(key)) {
+      showToast('密钥需为 32–128 位字母、数字、下划线或连字符', 'error');
+      return;
+    }
+    try {
+      var data = await request('/backend', { method: 'PUT', body: { key: key } });
+      if (data && typeof data === 'object' && typeof data.key === 'string') {
+        applyBackendPayload(data);
+        renderBackend(true);
+      } else {
+        await loadBackend();
+      }
+      showToast('独立 Backend Key 已保存', 'success');
+    } catch (error) {
+      handleError(error, errorBox);
+    }
+  }
+
+  // rotateBackendKey 触发服务端热轮换独立 Backend Key，旧密钥立即失效。
+  async function rotateBackendKey() {
+    var ok = await askConfirm('确定一键轮换独立 Backend Key？旧密钥将立即失效。', '确认轮换');
+    if (!ok) {
+      return;
+    }
+    var errorBox = el('backendError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    try {
+      var data = await request('/backend', { method: 'PUT', body: { rotate: true } });
+      if (data && typeof data === 'object' && typeof data.key === 'string') {
+        applyBackendPayload(data);
+        renderBackend(true);
+      } else {
+        await loadBackend();
+      }
+      showToast('独立 Backend Key 已轮换', 'success');
+    } catch (error) {
+      handleError(error, errorBox);
+    }
   }
 
   function resetVersionsState() {
@@ -867,7 +935,7 @@
   }
 
   function clearPasskeySensitive() {
-    // 切换空间或退出登录后清除重新输入的管理密钥、名称与错误提示，避免敏感输入残留。
+    // 切换视图或退出登录后清除重新输入的管理密钥、名称与错误提示，避免敏感输入残留。
     var keyInput = el('passkeyAdminKey');
     if (keyInput) {
       keyInput.value = '';
@@ -884,18 +952,12 @@
   }
 
   function resetData() {
+    state.sessionEpoch += 1;
     resetVersionsState();
     resetEditorSecrets();
     closeNodesDialog();
     hideGlobalSecrets();
-    var backendInput = el('backendUrlInput');
-    if (backendInput) {
-      backendInput.value = '';
-    }
-    var keyInput = el('substoreKeyInput');
-    if (keyInput) {
-      keyInput.value = '';
-    }
+    resetBackendState();
     state.items = { subscriptions: [], collections: [], files: [], tokens: [] };
     state.sessions = [];
     state.apiTokens = [];
@@ -903,7 +965,7 @@
     state.notifications = { enabled: false, webhookConfigured: false, telegramConfigured: false, threshold: 3 };
     state.deviceHealth = [];
     state.passkeys = [];
-    // 跨空间异步隔离：切换空间或退出时递增序号，丢弃旧空间尚未返回的响应。
+    // 退出登录或重置时递增序号，丢弃旧会话尚未返回的异步响应。
     var prevApiTokenSeq = state.seq.apiTokenSeq || 0;
     var prevAccessLogSeq = state.seq.accessLogSeq || 0;
     var prevOverviewSeq = state.seq.overview || 0;
@@ -920,7 +982,6 @@
     state.previewSeq += 1;
     state.share = null;
     state.flowSeq += 1;
-    state.convertResult = '';
     clearTokenSensitive();
     resetRestorePreview();
     var prevAuditSeq = state.audit && state.audit.seq ? state.audit.seq : 0;
@@ -964,10 +1025,6 @@
       apiTokenError.textContent = '';
       apiTokenError.hidden = true;
     }
-    var pre = el('convertOutput');
-    if (pre) {
-      pre.textContent = '';
-    }
     var gistResult = el('gistResult');
     if (gistResult) {
       gistResult.textContent = '';
@@ -976,7 +1033,7 @@
 
   async function logoutSession() {
     try {
-      await request('/auth/logout', { method: 'POST', skipSpace: true });
+      await request('/auth/logout', { method: 'POST' });
     } catch (ignored) {
       // 退出时即使会话已失效也继续清理本地界面状态
     }
@@ -987,8 +1044,6 @@
       await logoutSession();
     }
     state.key = '';
-    state.space = 'main';
-    state.spaces = { available: false, key: '', raw: null, mainPath: '', subPath: '', error: '' };
     resetData();
     closeAllDialogs();
     state.confirm = null;
@@ -998,7 +1053,6 @@
     el('authView').hidden = false;
     el('appView').hidden = true;
     hideBanner();
-    updateSpaceUI();
     if (message) {
       showAuthError(message);
     } else {
@@ -1036,6 +1090,7 @@
     }
     if (state.view === 'system' && view !== 'system') {
       clearPasskeySensitive();
+      clearBackendSensitive();
     }
     if (state.view === 'subscriptions' && view !== 'subscriptions') {
       closeNodesDialog();
@@ -1077,9 +1132,7 @@
         break;
       case 'system':
         loadSystem();
-        if (state.space === 'main') {
-          loadPasskeys(false);
-        }
+        loadPasskeys(false);
         break;
       default:
         break;
@@ -2064,7 +2117,7 @@
       errorBox.textContent = '';
     }
     try {
-      var data = await request('/auth/sessions', { skipSpace: true });
+      var data = await request('/auth/sessions');
       if (seq !== state.seq.sessions) {
         return;
       }
@@ -2147,7 +2200,7 @@
       return;
     }
     try {
-      await request('/auth/logout', { method: 'POST', skipSpace: true });
+      await request('/auth/logout', { method: 'POST' });
     } catch (error) {
       handleError(error, errorBox);
       return;
@@ -2171,7 +2224,7 @@
       return;
     }
     try {
-      await request('/auth/sessions/' + encodeURIComponent(item.id), { method: 'DELETE', skipSpace: true });
+      await request('/auth/sessions/' + encodeURIComponent(item.id), { method: 'DELETE' });
       showToast('已退出其他设备', 'success');
       await loadSessions(true);
     } catch (error) {
@@ -2219,7 +2272,7 @@
     var previous = select.value;
     clearNode(select);
     if (!items.length) {
-      var empty = make('option', '', '当前空间暂无可用资源');
+      var empty = make('option', '', '暂无可用资源');
       empty.value = '';
       select.appendChild(empty);
       return;
@@ -2342,7 +2395,7 @@
       return;
     }
     if (!resourceId) {
-      err.textContent = '请选择当前空间内的资源';
+      err.textContent = '请选择可用的资源';
       err.hidden = false;
       return;
     }
@@ -2568,7 +2621,10 @@
       }
       el('sharePending').hidden = true;
       state.share.path = data && typeof data.path === 'string' ? data.path : '';
-      el('sharePath').value = state.share.path ? location.origin + state.share.path : '';
+      if (!state.backend.loaded) {
+        await loadBackendMeta();
+      }
+      el('sharePath').value = state.share.path ? publicShareOrigin() + state.share.path : '';
       el('shareResult').hidden = false;
       showToast('分享链接已生成', 'success');
       loadView(state.view);
@@ -2650,7 +2706,7 @@
 
   function resetNodesState() {
     state.nodesSeq += 1;
-    state.nodes = { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', space: '', steps: [], data: null };
+    state.nodes = { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', steps: [], data: null };
   }
 
   function closeNodesDialog() {
@@ -2886,7 +2942,6 @@
     state.nodes.page = page || 1;
     state.nodesSeq += 1;
     var seq = state.nodesSeq;
-    var space = state.space;
     var resourceId = state.nodes.resourceId;
     el('nodesError').hidden = true;
     el('nodesError').textContent = '';
@@ -2897,13 +2952,13 @@
     el('nodesPagination').hidden = true;
     try {
       var data = await request('/subscriptions/' + encodeURIComponent(resourceId) + '/nodes?' + buildNodesQuery());
-      if (seq !== state.nodesSeq || !state.nodes.open || state.space !== space || state.nodes.resourceId !== resourceId) {
+      if (seq !== state.nodesSeq || !state.nodes.open || state.nodes.resourceId !== resourceId) {
         return;
       }
       state.nodes.data = data;
       renderNodes(data);
     } catch (error) {
-      if (seq !== state.nodesSeq || !state.nodes.open || state.space !== space || state.nodes.resourceId !== resourceId) {
+      if (seq !== state.nodesSeq || !state.nodes.open || state.nodes.resourceId !== resourceId) {
         return;
       }
       el('nodesState').hidden = true;
@@ -2924,7 +2979,6 @@
     state.nodes.open = true;
     state.nodes.resourceId = item.id;
     state.nodes.resourceName = item.name || item.id;
-    state.nodes.space = state.space;
     el('nodesTitle').textContent = '节点列表';
     el('nodesSubtitle').textContent = state.nodes.resourceName + ' · ' + item.id;
     el('nodesQueryInput').value = '';
@@ -3002,7 +3056,7 @@
       return;
     }
     var item = findSubscriptionItem(state.nodes.resourceId, state.nodes.resourceName);
-    state.pendingExclude = { resourceId: state.nodes.resourceId, name: trimmed, space: state.space };
+    state.pendingExclude = { resourceId: state.nodes.resourceId, name: trimmed };
     closeNodesDialog();
     await openEditor('subscriptions', item);
   }
@@ -3148,7 +3202,7 @@
   function applyPendingExclude(resourceId) {
     var pending = state.pendingExclude;
     state.pendingExclude = null;
-    if (!pending || !resourceId || pending.resourceId !== resourceId || pending.space !== state.space) {
+    if (!pending || !resourceId || pending.resourceId !== resourceId) {
       return;
     }
     var input = el('specExclude');
@@ -3229,7 +3283,7 @@
   }
 
   async function openEditor(kind, item) {
-    var space = state.space;
+    var epoch = state.sessionEpoch;
     var record = { id: null, kind: kind, spec: { name: '', source: 'local', processing: {}, refresh: {} } };
     if (item && item.id) {
       try {
@@ -3238,7 +3292,7 @@
           record = data;
         }
       } catch (error) {
-        if (state.space !== space) {
+        if (state.sessionEpoch !== epoch) {
           return;
         }
         state.pendingExclude = null;
@@ -3246,18 +3300,18 @@
         return;
       }
     }
-    if (state.space !== space) {
+    if (state.sessionEpoch !== epoch) {
       return;
     }
     if (kind === 'subscriptions') {
       try {
         var files = await request('/files');
-        if (state.space !== space) {
+        if (state.sessionEpoch !== epoch) {
           return;
         }
         state.items.files = normalizeList(files);
       } catch (ignored) {
-        if (state.space !== space) {
+        if (state.sessionEpoch !== epoch) {
           return;
         }
       }
@@ -3452,7 +3506,7 @@
     clearNode(container);
     var names = state.items.subscriptions.map(function (item) { return item.name; }).filter(Boolean);
     if (names.length === 0) {
-      container.appendChild(make('p', 'muted', '当前工作空间暂无订阅，请先创建订阅。'));
+      container.appendChild(make('p', 'muted', '暂无订阅，请先创建订阅。'));
       return;
     }
     var chosen = Array.isArray(selected) ? selected : [];
@@ -3618,111 +3672,6 @@
       loadCollections(true);
     } catch (error) {
       handleError(error);
-    }
-  }
-
-  function readConvertSources() {
-    var urls = el('convertUrls').value.split('\n').map(function (line) { return line.trim(); }).filter(Boolean);
-    return {
-      type: el('convertType').value,
-      target: el('convertTarget').value,
-      urls: urls,
-      localtext: el('convertLocalText').value,
-      policy: el('convertPolicy').value.trim()
-    };
-  }
-
-  function parseConvertInput() {
-    var input = readConvertSources();
-    var hasLocal = input.localtext.trim() !== '';
-    if (input.urls.length === 0 && !hasLocal) {
-      throw new Error('请填写远程链接或本地文本以生成转换链接');
-    }
-    if (input.urls.length > 0 && hasLocal) {
-      throw new Error('转换链接无法无损表达混合输入：请仅填写远程链接或本地文本');
-    }
-    var localSentinel = 'http' + '://' + 'local.text';
-    for (var i = 0; i < input.urls.length; i += 1) {
-      if (input.urls[i].indexOf('😂') !== -1) {
-        throw new Error('转换链接无法表达包含保留分隔符 😂 的远程链接');
-      }
-    }
-    if (input.urls.length > 1 && (input.urls[0] === localSentinel || input.urls[0] === localSentinel + '/')) {
-      throw new Error('转换链接无法表达与本地占位地址混合的远程链接');
-    }
-    input.localOnly = input.urls.length === 0;
-    return input;
-  }
-
-  function buildCompatLink() {
-    var input = parseConvertInput();
-    var query = 'type=' + encodeURIComponent(input.type) + '&target=' + encodeURIComponent(input.target);
-    if (input.policy) {
-      query += '&policy=' + encodeURIComponent(input.policy);
-    }
-    var encodedInput;
-    if (input.localOnly) {
-      encodedInput = encodeURIComponent('http' + '://' + 'local.text');
-      query += '&localtext=' + encodeURIComponent(input.localtext);
-    } else {
-      encodedInput = encodeURIComponent(input.urls.join('😂'));
-    }
-    var link = location.origin + '/file/_start_' + '/' + encodedInput + '/_end_/?' + query;
-    if (link.length > 8192) {
-      throw new Error('转换链接超过 8192 字节，请减少来源数量或本地文本长度');
-    }
-    return link;
-  }
-
-  function copyCompatLink() {
-    var err = el('convertError');
-    err.hidden = true;
-    err.textContent = '';
-    var link;
-    try {
-      link = buildCompatLink();
-    } catch (error) {
-      err.textContent = describeError(error);
-      err.hidden = false;
-      showToast('无法生成转换链接', 'error');
-      return;
-    }
-    copyText(link);
-  }
-
-  async function submitConvert(event) {
-    event.preventDefault();
-    var err = el('convertError');
-    err.hidden = true;
-    err.textContent = '';
-    var input = readConvertSources();
-    if (input.urls.length === 0 && input.localtext.trim() === '') {
-      err.textContent = '请填写远程链接或本地文本';
-      err.hidden = false;
-      return;
-    }
-    var args = {};
-    if (input.localtext) {
-      args.localtext = input.localtext;
-    }
-    if (input.policy) {
-      args.policy = input.policy;
-    }
-    var payload = { type: input.type, target: input.target, urls: input.urls, args: args };
-    var submit = el('convertSubmitBtn');
-    submit.disabled = true;
-    el('convertStatus').textContent = '正在转换…';
-    try {
-      var result = await requestURL('/api/convert', { method: 'POST', body: payload, text: true });
-      state.convertResult = result.text || '';
-      el('convertOutput').textContent = state.convertResult;
-      el('convertStatus').textContent = '转换完成 · ' + state.convertResult.length + ' 字符';
-      showToast('转换完成', 'success');
-    } catch (error) {
-      el('convertStatus').textContent = '转换失败';
-      handleError(error, err);
-    } finally {
-      submit.disabled = false;
     }
   }
 
@@ -4233,7 +4182,7 @@
       var titleWrap = make('div');
       titleWrap.appendChild(make('h2', 'card-title', item.name || '未命名通行密钥'));
       var badges = make('div', 'card-badges');
-      badges.appendChild(make('span', 'badge shared', '主空间'));
+      badges.appendChild(make('span', 'badge shared', '主管理'));
       titleWrap.appendChild(badges);
       head.appendChild(titleWrap);
       card.appendChild(head);
@@ -4249,9 +4198,6 @@
   }
 
   async function loadPasskeys(silent) {
-    if (state.space !== 'main') {
-      return;
-    }
     var seq = state.seq.passkeySeq;
     var statusBox = el('passkeyStatus');
     if (!silent) {
@@ -4377,7 +4323,7 @@
     btn.disabled = true;
     var remember = !!(el('rememberLogin') && el('rememberLogin').checked);
     try {
-      var begin = await request('/passkeys/login/begin', { method: 'POST', body: {}, skipSpace: true });
+      var begin = await request('/passkeys/login/begin', { method: 'POST', body: {} });
       if (!begin || !begin.challengeId || !begin.publicKey) {
         throw new ApiError(400, '服务端未返回有效的登录参数');
       }
@@ -4397,11 +4343,10 @@
       }
       await request('/passkeys/login/finish', {
         method: 'POST',
-        body: { challengeId: begin.challengeId, credential: credential.toJSON(), remember: remember },
-        skipSpace: true
+        body: { challengeId: begin.challengeId, credential: credential.toJSON(), remember: remember }
       });
       el('apiKeyInput').value = '';
-      await loadSpaces();
+      await probeSession();
       showWorkbench();
     } catch (error) {
       if (isPasskeyCancel(error)) {
@@ -4470,7 +4415,7 @@
     });
   }
 
-  // loadAudit 按需读取当前空间最近操作审计；force 为真时忽略已加载结果强制刷新。
+  // loadAudit 按需读取最近操作审计；force 为真时忽略已加载结果强制刷新。
   async function loadAudit(force) {
     if (!force && state.audit.loaded) {
       return;
@@ -4558,7 +4503,7 @@
     if (auditPanel && auditPanel.open) {
       loadAudit(false);
     }
-    updateSpaceUI();
+    renderBackend(false);
   }
 
   async function createBackup() {
@@ -4575,7 +4520,7 @@
     }
   }
 
-  // resetRestorePreview 关闭恢复预检对话框并释放挂起确认，切换空间或退出登录时立即失效。
+  // resetRestorePreview 关闭恢复预检对话框并释放挂起确认，退出登录时立即失效。
   function resetRestorePreview() {
     var pending = state.restore;
     state.restore = null;
@@ -4648,19 +4593,19 @@
     }
     var seq = state.restoreSeq + 1;
     state.restoreSeq = seq;
-    var space = state.space;
-    state.restore = { file: file, seq: seq, space: space, confirm: null };
+    var epoch = state.sessionEpoch;
+    state.restore = { file: file, seq: seq, confirm: null };
     var btn = el('chooseRestoreBtn');
     if (btn) {
       btn.disabled = true;
     }
     try {
       var preview = await request('/restore/preview', { method: 'POST', rawBody: file, contentType: 'application/gzip' });
-      if (state.restoreSeq !== seq || state.space !== space) {
+      if (state.restoreSeq !== seq || state.sessionEpoch !== epoch) {
         return;
       }
       var ok = await showRestorePreview(preview);
-      if (state.restoreSeq !== seq || state.space !== space) {
+      if (state.restoreSeq !== seq || state.sessionEpoch !== epoch) {
         return;
       }
       if (!ok) {
@@ -4669,7 +4614,7 @@
         return;
       }
       var data = await request('/restore', { method: 'POST', rawBody: file, contentType: 'application/gzip' });
-      if (state.restoreSeq !== seq || state.space !== space) {
+      if (state.restoreSeq !== seq || state.sessionEpoch !== epoch) {
         return;
       }
       state.restore = null;
@@ -4678,7 +4623,7 @@
       await loadSystem();
       loadView(state.view === 'system' ? 'system' : state.view);
     } catch (error) {
-      if (state.restoreSeq !== seq || state.space !== space) {
+      if (state.restoreSeq !== seq || state.sessionEpoch !== epoch) {
         return;
       }
       state.restore = null;
@@ -4735,64 +4680,6 @@
     }
   }
 
-  function randomSpaceKey() {
-    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
-    var bytes = new Uint8Array(48);
-    if (window.crypto && window.crypto.getRandomValues) {
-      window.crypto.getRandomValues(bytes);
-    } else {
-      for (var i = 0; i < bytes.length; i += 1) {
-        bytes[i] = Math.floor(Math.random() * 256);
-      }
-    }
-    var out = '';
-    for (var j = 0; j < bytes.length; j += 1) {
-      out += chars.charAt(bytes[j] % chars.length);
-    }
-    return out;
-  }
-
-  function validSpaceKey(key) {
-    return /^[A-Za-z0-9_-]{32,128}$/.test(key);
-  }
-
-  async function putSubstoreKey(key, successMessage) {
-    var errorBox = el('systemError');
-    errorBox.hidden = true;
-    errorBox.textContent = '';
-    try {
-      await request('/spaces/substore', { method: 'PUT', body: { key: key }, skipSpace: true });
-      state.spaces.available = true;
-      state.spaces.key = key;
-      state.spaces.error = '';
-      setSubstoreVisible(false);
-      updateSpaceUI();
-      el('substoreKeyInput').value = key;
-      showToast(successMessage || 'Sub-Store 密钥已保存', 'success');
-      await loadSpaces();
-    } catch (error) {
-      handleError(error, errorBox);
-    }
-  }
-
-  async function saveSubstoreKey() {
-    var key = el('substoreKeyInput').value.trim();
-    if (!validSpaceKey(key)) {
-      showToast('密钥需为 32–128 位字母、数字、下划线或连字符', 'error');
-      return;
-    }
-    await putSubstoreKey(key, 'Sub-Store 密钥已保存');
-  }
-
-  async function rotateSubstoreKey() {
-    var ok = await askConfirm('确定一键轮换 Sub-Store 独立命名空间密钥？旧密钥将立即失效。', '确认轮换');
-    if (!ok) {
-      return;
-    }
-    var key = randomSpaceKey();
-    await putSubstoreKey(key, 'Sub-Store 密钥已轮换');
-  }
-
   function askConfirm(message, okLabel) {
     if (state.confirm) {
       var previous = state.confirm;
@@ -4820,7 +4707,6 @@
     el('authView').hidden = true;
     el('appView').hidden = false;
     clearAuthError();
-    updateSpaceUI();
     renderCounts();
     switchView('overview', true);
     el('main').focus();
@@ -4839,15 +4725,13 @@
     submit.textContent = '正在验证…';
     var remember = !!(el('rememberLogin') && el('rememberLogin').checked);
     state.key = '';
-    state.space = 'main';
     try {
       await request('/auth/login', {
         method: 'POST',
-        body: { key: raw, remember: remember },
-        skipSpace: true
+        body: { key: raw, remember: remember }
       });
       el('apiKeyInput').value = '';
-      await loadSpaces();
+      await probeSession();
       showWorkbench();
     } catch (error) {
       if (error && error.status === 401) {
@@ -4861,12 +4745,15 @@
     }
   }
 
+  // probeSession 使用已有主权限的订阅列表接口探测会话是否有效，替代旧空间接口。
+  async function probeSession() {
+    await request('/subscriptions');
+  }
+
   async function restoreSession() {
     try {
-      var data = await request('/spaces', { skipSpace: true });
+      await probeSession();
       state.key = '';
-      state.space = 'main';
-      state.spaces = normalizeSpaces(data);
       showWorkbench();
     } catch (ignored) {
       // 无有效会话时停留在登录页
@@ -4882,31 +4769,13 @@
     btn.setAttribute('aria-label', showing ? '显示管理密钥' : '隐藏管理密钥');
   }
 
-  async function switchSpace() {
-    var select = el('spaceSelect');
-    var next = select.value === 'substore' ? 'substore' : 'main';
-    if (next === 'substore' && !state.spaces.available) {
-      select.value = 'main';
-      showToast('Sub-Store 独立空间不可用', 'error');
-      return;
-    }
-    if (next === state.space) {
-      return;
-    }
-    state.space = next;
-    resetData();
-    updateSpaceUI();
-    switchView(state.view, true);
-    showToast(next === 'substore' ? '已切换到 Sub-Store 独立空间' : '已切换到主空间', 'success');
-  }
-
   function bindEvents() {
     el('authForm').addEventListener('submit', submitAuth);
     el('passkeyLoginBtn').addEventListener('click', submitPasskeyLogin);
     el('toggleKeyBtn').addEventListener('click', toggleKeyVisibility);
     el('lockBtn').addEventListener('click', function () { lockSession(''); });
-    el('toggleBackendUrlBtn').addEventListener('click', toggleBackendUrl);
-    el('toggleSubstoreKeyBtn').addEventListener('click', toggleSubstoreKey);
+    el('toggleBackendKeyBtn').addEventListener('click', toggleBackendVisible);
+    el('toggleBackendUrlBtn').addEventListener('click', toggleBackendVisible);
     el('specUrlsToggleBtn').addEventListener('click', function () { toggleEditorSecret('urls'); });
     el('specHeadersToggleBtn').addEventListener('click', function () { toggleEditorSecret('headers'); });
     document.addEventListener('visibilitychange', function () {
@@ -4940,7 +4809,15 @@
       })(closeButtons[j]);
     }
 
-    el('spaceSelect').addEventListener('change', switchSpace);
+    el('backendLoadBtn').addEventListener('click', loadBackend);
+    var accessPanel = el('systemGroupAccess');
+    if (accessPanel) {
+      accessPanel.addEventListener('toggle', function () {
+        if (accessPanel.open) {
+          loadBackend();
+        }
+      });
+    }
     el('versionRefreshBtn').addEventListener('click', loadVersions);
     el('versionsDialog').addEventListener('close', function () {
       state.versions = null;
@@ -5046,19 +4923,6 @@
     el('tokenRevokeResultBtn').addEventListener('click', function () { revokeToken(el('tokenResultValue').value, false); });
     el('revokeTokenBtn').addEventListener('click', function () { revokeToken(el('revokeTokenInput').value.trim(), false); });
 
-    el('convertForm').addEventListener('submit', submitConvert);
-    el('convertCopyBtn').addEventListener('click', function () { copyText(state.convertResult); });
-    el('convertCompatBtn').addEventListener('click', copyCompatLink);
-    el('convertClearBtn').addEventListener('click', function () {
-      el('convertUrls').value = '';
-      el('convertLocalText').value = '';
-      el('convertPolicy').value = '';
-      el('convertOutput').textContent = '';
-      el('convertStatus').textContent = '尚未转换';
-      el('convertError').hidden = true;
-      state.convertResult = '';
-    });
-
     el('overviewRefreshBtn').addEventListener('click', function () { loadOverview(false); });
     var gotoButtons = document.querySelectorAll('[data-goto]');
     for (var g = 0; g < gotoButtons.length; g += 1) {
@@ -5095,9 +4959,9 @@
     el('gistRestoreBtn').addEventListener('click', function () { gistAction('restore'); });
     el('gistPublishBtn').addEventListener('click', function () { gistAction('publish'); });
     el('copyBackendUrlBtn').addEventListener('click', function () { copyText(el('backendUrlInput').value); });
-    el('saveSubstoreKeyBtn').addEventListener('click', saveSubstoreKey);
-    el('rotateSubstoreKeyBtn').addEventListener('click', rotateSubstoreKey);
-    el('copySubstoreKeyBtn').addEventListener('click', function () { copyText(el('substoreKeyInput').value); });
+    el('copyBackendKeyBtn').addEventListener('click', function () { copyText(el('backendKeyInput').value); });
+    el('saveBackendKeyBtn').addEventListener('click', saveBackendKey);
+    el('rotateBackendKeyBtn').addEventListener('click', rotateBackendKey);
 
     el('confirmOkBtn').addEventListener('click', function () { finishConfirm(true); });
     el('confirmCancelBtn').addEventListener('click', function () { finishConfirm(false); });
@@ -5117,6 +4981,6 @@
   bindEvents();
   syncTokenFields();
   syncPasskeyLoginUI();
-  updateSpaceUI();
+  renderBackend(false);
   restoreSession();
 })();

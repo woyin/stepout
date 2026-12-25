@@ -320,11 +320,11 @@ func TestPasskeyRegisterListLoginRestart(t *testing.T) {
 	if loginW.Code != http.StatusOK || cookie == nil || !cookie.HttpOnly || cookie.MaxAge != 30*86400 {
 		t.Fatalf("login status=%d cookie=%+v body=%s", loginW.Code, cookie, loginW.Body.String())
 	}
-	spaces := passkeyHTTP(t, s, adminSite, "GET", "/api/v1/spaces", "", "", nil, true)
+	spaces := passkeyHTTP(t, s, adminSite, "GET", "/api/v1/subscriptions", "", "", nil, true)
 	if spaces.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated spaces status=%d", spaces.Code)
+		t.Fatalf("unauthenticated subscriptions status=%d", spaces.Code)
 	}
-	spacesReq := httptest.NewRequest("GET", "/api/v1/spaces", nil)
+	spacesReq := httptest.NewRequest("GET", "/api/v1/subscriptions", nil)
 	spacesReq.Host = adminSite
 	spacesReq.TLS = &tls.ConnectionState{}
 	spacesReq.AddCookie(cookie)
@@ -385,15 +385,18 @@ func TestPasskeyRejectsCrossOriginAndUnauthorized(t *testing.T) {
 			t.Fatalf("%s %s got %d want %d body=%s", tc.method, tc.path, w.Code, tc.want, w.Body.String())
 		}
 	}
-	_, subCookie := sessionLogin(t, s, altKey, true)
+	if w, legacyCookie := sessionLogin(t, s, altKey, true); w.Code != http.StatusUnauthorized || legacyCookie != nil {
+		t.Fatalf("legacy key login status=%d cookie=%v", w.Code, legacyCookie != nil)
+	}
+	legacyRole := &http.Cookie{Name: sessionCookieName, Value: signSessionToken(managerTestKey, sessionRoleSubstore, time.Now().Add(time.Hour).Unix())}
 	req := httptest.NewRequest("GET", "/api/v1/passkeys", nil)
 	req.Host = adminSite
 	req.TLS = &tls.ConnectionState{}
-	req.AddCookie(subCookie)
+	req.AddCookie(legacyRole)
 	rec := httptest.NewRecorder()
 	s.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("substore session status=%d", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("legacy role session status=%d", rec.Code)
 	}
 	req = httptest.NewRequest("GET", "/api/v1/passkeys", nil)
 	req.Host = adminSite
