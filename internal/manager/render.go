@@ -24,23 +24,29 @@ func runScript(ctx context.Context, script string, nodes []subscription.Node) ([
 	return scriptvm.Run(ctx, script, nodes)
 }
 
-// render 先完整写入计费的临时文件，避免转换中途失败时返回残缺订阅。
-func (h *Handler) render(r Record, nodes []subscription.Node, key, target string) (types.ResponseData, error) {
-	template, err := h.resolveTemplate(r, target)
+// resolveTemplateForMode 在 nodes 模式跳过模板解析，其余模式沿用模板文件引用校验。
+func (h *Handler) resolveTemplateForMode(r Record, target, format string) (string, error) {
+	if format == exportFormatNodes {
+		return "", nil
+	}
+	return h.resolveTemplate(r, target)
+}
+
+// render 先完整写入计费的临时文件，按目标与可选格式复用真实渲染器；省略格式保持旧语义。
+func (h *Handler) render(r Record, nodes []subscription.Node, key, target string, formats ...string) (types.ResponseData, error) {
+	format := exportFormatArgument(formats)
+	template, err := h.resolveTemplateForMode(r, target, format)
 	if err != nil {
 		return types.ResponseData{}, err
 	}
-	headers := map[string]string{"Content-Type": "text/plain; charset=utf-8"}
-	if target == "clash" || target == "mihomo" || target == "egern" {
-		headers["Content-Type"] = "application/yaml; charset=utf-8"
-	}
+	headers := map[string]string{"Content-Type": exportContentType(target)}
 	if v := h.cachedFlow(r.Spec); v != "" {
 		headers["Subscription-Userinfo"] = v
 	}
 	out := types.ResponseData{Status: 200, Headers: headers}
 	if h.cfg.Cache == nil {
 		var buf bytes.Buffer
-		err := profile.Write(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, template)
+		err := profile.WriteMode(&budgetWriter{dst: &buf, left: MaxDocumentBytes}, nodes, target, format, template)
 		out.Body = buf.String()
 		return out, err
 	}
@@ -53,13 +59,21 @@ func (h *Handler) render(r Record, nodes []subscription.Node, key, target string
 		ws.Close()
 		return out, err
 	}
-	if err = profile.Write(f, nodes, target, template); err != nil {
+	if err = profile.WriteMode(f, nodes, target, format, template); err != nil {
 		f.Close()
 		ws.Close()
 		return out, err
 	}
 	out.File = types.NewFileBody(f.File, 0, f.Size(), ws.Close)
 	return out, nil
+}
+
+// exportContentType 按目标返回导出响应类型，Clash 系列与 Egern 使用 YAML。
+func exportContentType(target string) string {
+	if target == "clash" || target == "mihomo" || target == "stash" || target == "egern" {
+		return "application/yaml; charset=utf-8"
+	}
+	return "text/plain; charset=utf-8"
 }
 
 // cachedFlow 复用已下载响应的计量信息，不额外访问远端订阅。

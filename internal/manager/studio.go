@@ -6,6 +6,7 @@ import (
 	"github.com/script-hub-org/script-hub/internal/groups"
 	"github.com/script-hub-org/script-hub/internal/subextras"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 )
@@ -107,12 +108,16 @@ func (h *Handler) studioDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	parts, escapedOK := studioPathParts(r)
+	if !escapedOK {
+		parts = strings.Split(strings.Trim(trimmed, "/"), "/")
+	}
 	if isStudioExtraRoute(parts) {
 		route := parts
 		if parts[0] != "download" {
 			route = append([]string{"api"}, parts...)
 		}
+		r = r.WithContext(withManagementExport(r.Context()))
 		if h.extraRoute(w, r, route) {
 			return
 		}
@@ -121,6 +126,23 @@ func (h *Handler) studioDispatch(w http.ResponseWriter, r *http.Request) {
 	c.URL.Path = "/manage/" + h.cfg.BackendKey + "/api/" + trimmed
 	c.URL.RawPath = ""
 	h.ServeHTTP(w, c)
+}
+
+// studioPathParts 按 EscapedPath 逐段解码，保留组合名称中的斜杠与百分号语义。
+func studioPathParts(r *http.Request) ([]string, bool) {
+	raw := strings.Trim(strings.TrimPrefix(r.URL.EscapedPath(), "/api/v1/"), "/")
+	if raw == "" {
+		return nil, true
+	}
+	parts := strings.Split(raw, "/")
+	for i := range parts {
+		decoded, err := url.PathUnescape(parts[i])
+		if err != nil {
+			return nil, false
+		}
+		parts[i] = decoded
+	}
+	return parts, true
 }
 
 // studioPrecheckRoute 分派工作台专用只读、预检、配置与管理路由，命中时返回 true。

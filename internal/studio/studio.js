@@ -4,15 +4,44 @@
   var API_BASE = '/api/v1';
   var TARGETS = ['clash', 'mihomo', 'surge', 'loon', 'egern', 'shadowrocket', 'uri'];
   var TARGET_LABELS = {
+    auto: '自动识别',
     clash: 'Clash',
     mihomo: 'Mihomo',
+    stash: 'Stash',
     surge: 'Surge',
     loon: 'Loon',
     egern: 'Egern',
     shadowrocket: 'Shadowrocket',
     uri: 'URI 列表',
+    base64: 'Base64 列表',
     text: '原始文本'
   };
+  var EXPORT_TARGET_LABELS = {
+    auto: '自动识别',
+    uri: '通用 URI 明文',
+    base64: '通用 Base64',
+    clash: 'Clash',
+    mihomo: 'Mihomo',
+    stash: 'Stash',
+    surge: 'Surge',
+    loon: 'Loon',
+    shadowrocket: 'Shadowrocket',
+    egern: 'Egern'
+  };
+  var EXPORT_FORMAT_LABELS = { nodes: '节点列表', profile: '完整配置' };
+  var EXPORT_EXTENSIONS = {
+    auto: 'txt',
+    uri: 'txt',
+    base64: 'txt',
+    clash: 'yaml',
+    mihomo: 'yaml',
+    stash: 'yaml',
+    surge: 'conf',
+    loon: 'conf',
+    shadowrocket: 'conf',
+    egern: 'yaml'
+  };
+  var EXPORT_PROFILE_TARGETS = { surge: true, clash: true, mihomo: true, stash: true };
   var SCRIPT_SAMPLE = 'function operator(proxies) {\n  return proxies;\n}';
   var TEMPLATE_SAMPLE = 'rules:\n  - MATCH,DIRECT';
   var MASK_TEXT = '••••••••';
@@ -61,11 +90,17 @@
     confirm: null,
     issuedToken: '',
     issuedShort: '',
+    issuedPath: '',
+    export: null,
+    exportCheckSeq: 0,
+    exportPreviewSeq: 0,
+    exportGrantSeq: 0,
+    exportDownloadSeq: 0,
     restore: null,
     restoreSeq: 0,
     audit: { items: [], loading: false, loaded: false, seq: 0, error: '' },
     toastTimer: 0,
-    maskTimers: { backend: 0, tokenShort: 0 },
+    maskTimers: { backend: 0, tokenShort: 0, exportGrant: 0, tokenPath: 0 },
     editorSecrets: { urls: { masked: false, value: '' }, headers: { masked: false, value: '' } },
     nodes: { open: false, resourceId: '', resourceName: '', page: 1, pageSize: 50, q: '', protocol: '', source: '', stage: '', steps: [], data: null },
     pendingExclude: null,
@@ -544,6 +579,10 @@
     setBackendVisible(false);
     clearBackendSensitive();
     setTokenShortVisible(false);
+    setTokenPathVisible(false);
+    setExportGrantVisible(false);
+    clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
+    clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
   }
 
   // hostOf 提取域名与可选端口，无法解析时返回空串。
@@ -638,10 +677,75 @@
     setTokenShortVisible(false);
   }
 
-  // clearTokenSensitive 清除仅交付一次的令牌明文与短链接，切换视图、退出登录或离开令牌视图时调用。
+  // setTokenPathVisible 控制令牌页专属订阅链接的显示与掩码，显示后 30 秒自动隐藏并清除二维码。
+  function setTokenPathVisible(visible) {
+    var input = el('tokenPathValue');
+    if (!input) {
+      return;
+    }
+    input.type = visible ? 'text' : 'password';
+    setSecretButton('tokenPathToggleBtn', visible, '显示订阅链接', '隐藏订阅链接');
+    window.clearTimeout(state.maskTimers.tokenPath);
+    state.maskTimers.tokenPath = 0;
+    if (visible) {
+      state.maskTimers.tokenPath = window.setTimeout(function () {
+        setTokenPathVisible(false);
+        clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
+      }, SECRET_REVEAL_MS);
+    }
+  }
+
+  // renderTokenPath 用校验过的公开分享源渲染服务端返回的同源专属订阅路径，非相对路径一律拒绝。
+  function renderTokenPath(path) {
+    var wrap = el('tokenPathWrap');
+    var value = el('tokenPathValue');
+    if (!wrap || !value) {
+      return;
+    }
+    var raw = typeof path === 'string' ? path.trim() : '';
+    if (!raw || raw.charAt(0) !== '/' || raw.charAt(1) === '/') {
+      state.issuedPath = '';
+      value.value = '';
+      wrap.hidden = true;
+      clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
+      return;
+    }
+    var full = publicShareOrigin() + raw;
+    state.issuedPath = full;
+    value.value = full;
+    wrap.hidden = false;
+    clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
+    setTokenPathVisible(false);
+  }
+
+  // toggleTokenPathQr 按需在本机绘制专属链接二维码，再次点击或自动隐藏时清除画布。
+  function toggleTokenPathQr() {
+    if (!state.issuedPath) {
+      return;
+    }
+    var wrap = el('tokenPathQrWrap');
+    if (!wrap) {
+      return;
+    }
+    if (!wrap.hidden) {
+      clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
+      return;
+    }
+    var errorBox = el('tokenError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    if (drawQrToCanvas('tokenPathQrCanvas', 'tokenPathQrWrap', state.issuedPath, errorBox)) {
+      setTokenPathVisible(true);
+    }
+  }
+
+  // clearTokenSensitive 清除仅交付一次的令牌明文、短链接与专属链接，切换视图、退出登录或离开令牌视图时调用。
   function clearTokenSensitive() {
     state.issuedToken = '';
     state.issuedShort = '';
+    state.issuedPath = '';
     var wrap = el('tokenResultWrap');
     if (wrap) {
       wrap.hidden = true;
@@ -659,9 +763,22 @@
       shortValue.value = '';
       shortValue.type = 'password';
     }
+    var pathWrap = el('tokenPathWrap');
+    if (pathWrap) {
+      pathWrap.hidden = true;
+    }
+    var pathValue = el('tokenPathValue');
+    if (pathValue) {
+      pathValue.value = '';
+      pathValue.type = 'password';
+    }
+    clearQrCanvas('tokenPathQrCanvas', 'tokenPathQrWrap');
     window.clearTimeout(state.maskTimers.tokenShort);
     state.maskTimers.tokenShort = 0;
+    window.clearTimeout(state.maskTimers.tokenPath);
+    state.maskTimers.tokenPath = 0;
     setSecretButton('tokenShortToggleBtn', false, '显示短链接', '隐藏短链接');
+    setSecretButton('tokenPathToggleBtn', false, '显示订阅链接', '隐藏订阅链接');
   }
 
   function editorSecretInputId(field) {
@@ -983,6 +1100,8 @@
     state.share = null;
     state.flowSeq += 1;
     clearTokenSensitive();
+    state.issuedPath = '';
+    clearExportSensitive();
     resetRestorePreview();
     var prevAuditSeq = state.audit && state.audit.seq ? state.audit.seq : 0;
     state.audit = { items: [], loading: false, loaded: false, seq: prevAuditSeq + 1, error: '' };
@@ -1094,6 +1213,9 @@
     }
     if (state.view === 'subscriptions' && view !== 'subscriptions') {
       closeNodesDialog();
+    }
+    if (state.export) {
+      closeExportDialog();
     }
     hideGlobalSecrets();
     state.view = view;
@@ -1439,6 +1561,7 @@
     var actions = make('div', 'card-actions');
     actions.appendChild(button('编辑', 'ghost', function () { openEditor('subscriptions', item); }));
     actions.appendChild(button('预览', 'primary', function () { openPreview({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
+    actions.appendChild(button('导出', 'ghost', function () { openExport({ kind: 'subscriptions', id: item.id, name: item.name || item.id }); }));
     actions.appendChild(button('节点', 'ghost', function () { openNodes(item); }));
     actions.appendChild(button('历史', 'ghost', function () { openVersions('subscriptions', item); }));
     actions.appendChild(button('流量', 'ghost', function () { openFlow(item); }));
@@ -1896,6 +2019,7 @@
     var actions = make('div', 'card-actions');
     actions.appendChild(button('编辑', 'ghost', function () { openCollectionEditor(item); }));
     actions.appendChild(button('多目标预览', 'primary', function () { openPreview({ kind: 'collection', name: item.name, title: item.name }); }));
+    actions.appendChild(button('导出', 'ghost', function () { openExport({ kind: 'collection', name: item.name, title: item.name }); }));
     actions.appendChild(button('删除', 'danger', function () { confirmDeleteCollection(item); }));
     card.appendChild(actions);
     return card;
@@ -1999,6 +2123,62 @@
     el('tokenDurationField').hidden = mode !== 'duration';
     el('tokenCountField').hidden = mode !== 'count';
     el('tokenDatetimeField').hidden = mode !== 'datetime';
+    var type = el('tokenType') ? el('tokenType').value : 'sub';
+    var targetSelect = el('tokenTarget');
+    var formatSelect = el('tokenFormat');
+    if (targetSelect) {
+      targetSelect.disabled = type === 'file';
+      if (type === 'file') {
+        targetSelect.value = '';
+      }
+    }
+    if (formatSelect) {
+      formatSelect.disabled = type === 'file';
+      if (type === 'file') {
+        formatSelect.value = '';
+      }
+    }
+  }
+
+  // tokenGrantContext 按令牌页填写的资源名或 ID 解析管理导出兼容检查所需的上下文。
+  function tokenGrantContext(type, name) {
+    if (type === 'col') {
+      for (var c = 0; c < state.items.collections.length; c += 1) {
+        if (state.items.collections[c].name === name) {
+          return { kind: 'collection', name: name };
+        }
+      }
+      return null;
+    }
+    if (type === 'sub') {
+      for (var s = 0; s < state.items.subscriptions.length; s += 1) {
+        var item = state.items.subscriptions[s];
+        if (item.name === name || item.id === name) {
+          return { kind: 'subscriptions', id: item.id, name: item.name || item.id };
+        }
+      }
+    }
+    return null;
+  }
+
+  // resolveTokenGrantContext 在本地资源列表尚未加载时按需读取列表，用于签发前兼容检查的上下文解析。
+  async function resolveTokenGrantContext(type, name) {
+    var ctx = tokenGrantContext(type, name);
+    if (ctx || (type !== 'sub' && type !== 'col')) {
+      return ctx;
+    }
+    try {
+      if (type === 'col') {
+        var cols = await request('/collections');
+        state.items.collections = normalizeGroups(cols);
+      } else {
+        var subs = await request('/subscriptions');
+        state.items.subscriptions = normalizeList(subs);
+      }
+    } catch (ignored) {
+      return null;
+    }
+    return tokenGrantContext(type, name);
   }
 
   async function submitToken(event) {
@@ -2013,8 +2193,21 @@
       return;
     }
     var mode = el('tokenMode').value;
+    var target = el('tokenTarget') ? el('tokenTarget').value : '';
+    var format = el('tokenFormat') ? el('tokenFormat').value : '';
+    if (type === 'file' && (target || format)) {
+      err.textContent = '文件资源不支持客户端或内容类型选择';
+      err.hidden = false;
+      return;
+    }
     var options = { mode: mode };
     var payload = { type: type, name: name, options: options };
+    if (target) {
+      payload.target = target;
+    }
+    if (format) {
+      payload.format = format;
+    }
     var custom = el('tokenCustom').value.trim();
     if (custom) {
       payload.token = custom;
@@ -2065,7 +2258,34 @@
     var submit = el('tokenSubmitBtn');
     submit.disabled = true;
     try {
+      var epoch = state.sessionEpoch;
+      if (target || format) {
+        var checkContext = await resolveTokenGrantContext(type, name);
+        if (epoch !== state.sessionEpoch) {
+          return;
+        }
+        if (checkContext) {
+          var checkResult = await requestCheck(exportURL(checkContext, target, format, true));
+          if (epoch !== state.sessionEpoch) {
+            return;
+          }
+          if (checkResult.status === 401) {
+            lockSession('管理密钥无效或已失效，请重新输入');
+            return;
+          }
+          var checkBody = checkResult.body || {};
+          if (checkResult.status !== 200 || checkBody.ok !== true) {
+            var reason = checkBody && typeof checkBody.message === 'string' && checkBody.message ? checkBody.message : exportCheckFallback(checkResult.status, checkBody);
+            err.textContent = '兼容性检查未通过：' + reason;
+            err.hidden = false;
+            return;
+          }
+        }
+      }
       var data = await request('/token', { method: 'POST', body: payload });
+      if (epoch !== state.sessionEpoch) {
+        return;
+      }
       var token = data && typeof data.token === 'string' ? data.token : '';
       state.issuedToken = token;
       if (token) {
@@ -2073,6 +2293,7 @@
         el('tokenResultWrap').hidden = false;
       }
       renderTokenShort(data && typeof data.shortPath === 'string' ? data.shortPath : '');
+      renderTokenPath(data && typeof data.path === 'string' ? data.path : '');
       showToast('令牌已签发', 'success');
       el('tokenCustom').value = '';
       el('tokenDeviceName').value = '';
@@ -2253,6 +2474,8 @@
         state.issuedToken = '';
         el('tokenResultWrap').hidden = true;
         el('tokenResultValue').value = '';
+        setTokenPathVisible(false);
+        renderTokenPath('');
       }
       el('revokeTokenInput').value = '';
       loadTokens(true);
@@ -2524,11 +2747,1013 @@
     });
   }
 
-  function previewURL(context, target, force) {
-    var query = '?target=' + encodeURIComponent(target);
-    if (force) {
-      query += '&refresh=true';
+  // exportTargetLabel 返回导出目标的中文标签，未知值原样回显。
+  function exportTargetLabel(target) {
+    return EXPORT_TARGET_LABELS[target] || target || '未知目标';
+  }
+
+  // exportFormatLabel 返回内容类型的中文标签，空值表示旧行为。
+  function exportFormatLabel(format) {
+    if (!format) {
+      return '默认（旧行为）';
     }
+    return EXPORT_FORMAT_LABELS[format] || format;
+  }
+
+  // exportURL 构造管理域导出/下载/兼容检查路径，不经过分享路由，也不含管理密钥。
+  function exportURL(context, target, format, check) {
+    var params = [];
+    if (target) {
+      params.push('target=' + encodeURIComponent(target));
+    }
+    if (format) {
+      params.push('format=' + encodeURIComponent(format));
+    }
+    if (check) {
+      params.push('check=1');
+    }
+    var query = params.length ? '?' + params.join('&') : '';
+    if (context.kind === 'subscriptions') {
+      return '/subscriptions/' + encodeURIComponent(context.id) + '/export' + query;
+    }
+    return '/download/collection/' + encodeURIComponent(context.name) + query;
+  }
+
+  // exportApplySelection 在既有相对分享路径上替换 target/format 查询参数，保留令牌与其他参数，拒绝非相对路径。
+  function exportApplySelection(rawPath, target, format) {
+    var raw = typeof rawPath === 'string' ? rawPath.trim() : '';
+    if (!raw || raw.charAt(0) !== '/' || raw.charAt(1) === '/') {
+      return '';
+    }
+    var parts = raw.split('?');
+    var pathPart = parts[0];
+    var queryPart = parts.length > 1 ? parts.slice(1).join('?') : '';
+    var kept = [];
+    if (queryPart) {
+      var pairs = queryPart.split('&');
+      for (var i = 0; i < pairs.length; i += 1) {
+        var pair = pairs[i];
+        if (!pair) {
+          continue;
+        }
+        var eq = pair.indexOf('=');
+        var key = eq === -1 ? pair : pair.slice(0, eq);
+        if (key === 'target' || key === 'format') {
+          continue;
+        }
+        kept.push(pair);
+      }
+    }
+    if (target) {
+      kept.push('target=' + encodeURIComponent(target));
+    }
+    if (format) {
+      kept.push('format=' + encodeURIComponent(format));
+    }
+    return pathPart + (kept.length ? '?' + kept.join('&') : '');
+  }
+
+  // exportRuleText 给出当前契约下目标与内容类型的本地规则说明，条件不满足时明确指出原因。
+  function exportRuleText(context, target, format) {
+    var pieces = [];
+    if (format === 'profile') {
+      if (target === 'auto') {
+        pieces.push('自动识别仅支持“节点列表”（nodes）；完整配置需明确选择客户端。');
+      } else if (context.kind === 'collection') {
+        if (target === 'surge') {
+          pieces.push('组合订阅的完整配置仅支持 Surge。');
+        } else {
+          pieces.push('组合订阅的完整配置仅支持 Surge；请改用 Surge 或选择“节点列表”。');
+        }
+      } else if (target === 'clash' || target === 'mihomo' || target === 'stash') {
+        pieces.push('完整配置需要订阅已配置完整模板（含 proxies 之外段落）；没有完整模板时检查会明确提示不兼容。');
+      } else if (target !== 'surge') {
+        pieces.push('当前客户端不支持完整配置导出；请选择“节点列表”，或改用 Surge / 带完整模板的 Clash、Mihomo、Stash。');
+      }
+    }
+    if (target === 'auto' && format !== 'profile') {
+      pieces.push('自动识别按访问设备的 User-Agent 推断客户端（未知回退 Clash）；检查与预览按当前浏览器 UA 判断，实际结果以访问设备的 UA 为准。');
+    }
+    if (format === 'nodes' && (target === 'clash' || target === 'mihomo' || target === 'stash' || target === 'egern')) {
+      pieces.push('节点列表只输出 proxies 节点内容，不含策略组与规则。');
+    }
+    return pieces.join(' ');
+  }
+
+  // exportLocalInvalid 按共同契约在本地预判必然不兼容的组合，最终仍以服务端 check=1 结果为准。
+  function exportLocalInvalid(context, target, format) {
+    if (format !== 'profile') {
+      return false;
+    }
+    if (target === 'auto') {
+      return true;
+    }
+    if (!EXPORT_PROFILE_TARGETS[target]) {
+      return true;
+    }
+    return context.kind === 'collection' && target !== 'surge';
+  }
+
+  // exportSelectionKey 标识当前资源与目标/格式组合，用于阻止异步响应串到其他选择。
+  function exportSelectionKey(context, target, format) {
+    var id = context.kind === 'subscriptions' ? context.id : context.name;
+    return context.kind + '|' + id + '|' + target + '|' + format;
+  }
+
+  // exportCheckFallback 生成兼容检查的通用中文错误，不包含凭据或节点信息。
+  function exportCheckFallback(status, body) {
+    if (body && typeof body.message === 'string' && body.message) {
+      return body.message;
+    }
+    if (status === 200) {
+      return '兼容性检查返回了无法解析的结果';
+    }
+    return mapStatus(status, '');
+  }
+
+  // requestCheck 读取管理 GET + check=1 的裸 JSON 响应，不抛 422，便于展示安全分类与中文提示。
+  async function requestCheck(url) {
+    var headers = { Accept: 'application/json' };
+    if (state.key) {
+      headers.Authorization = 'Bearer ' + state.key;
+    }
+    var response;
+    try {
+      response = await fetch(API_BASE + url, {
+        method: 'GET',
+        headers: headers,
+        cache: 'no-store',
+        credentials: 'same-origin'
+      });
+    } catch (networkError) {
+      throw new ApiError(0, '无法连接服务，请检查网络后重试');
+    }
+    var raw = await response.text();
+    var body = null;
+    if (raw) {
+      try {
+        body = JSON.parse(raw);
+      } catch (ignored) {
+        body = null;
+      }
+    }
+    return { status: response.status, body: body };
+  }
+
+  // renderExportCheck 展示不核销的兼容性检查状态、解析后目标与安全分类。
+  function renderExportCheck() {
+    var ctx = state.export;
+    var box = el('exportCheckState');
+    var codeBox = el('exportCheckCode');
+    var ruleBox = el('exportRuleHint');
+    if (!ctx || !box) {
+      return;
+    }
+    var target = ctx.target;
+    var format = ctx.format;
+    var check = ctx.check || { status: 'idle' };
+    if (ruleBox) {
+      var rule = exportRuleText(ctx.context, target, format);
+      ruleBox.textContent = rule || '选择客户端与内容类型后会自动执行不核销的兼容性检查。';
+    }
+    box.className = 'export-check';
+    if (codeBox) {
+      codeBox.hidden = true;
+      codeBox.textContent = '';
+    }
+    if (check.status === 'loading') {
+      box.className = 'export-check loading';
+      box.textContent = '正在检查兼容性（不核销、不生成链接）…';
+    } else if (check.status === 'ok') {
+      box.className = 'export-check ok';
+      if (target === 'auto') {
+        box.textContent = '兼容：已按当前设备识别为 ' + exportTargetLabel(check.resolvedTarget) + '；实际结果以访问设备的 UA 为准。';
+      } else {
+        box.textContent = '兼容：当前选择可导出 ' + exportTargetLabel(target) + ' · ' + exportFormatLabel(format) + '。';
+      }
+    } else if (check.status === 'error') {
+      box.className = 'export-check error';
+      box.textContent = '不兼容：' + (check.message || '当前选择与客户端不兼容');
+      if (codeBox && check.code) {
+        codeBox.hidden = false;
+        codeBox.textContent = '分类：' + check.code;
+      }
+    } else {
+      box.textContent = '尚未检查兼容性。';
+    }
+  }
+
+  // exportCanUse 判断当前选择是否已通过服务端检查且满足本地契约，用于控制预览/下载/签发按钮。
+  function exportCanUse(ctx) {
+    if (!ctx || !ctx.check || ctx.check.status !== 'ok') {
+      return false;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    if (ctx.check.selectionKey !== exportSelectionKey(ctx.context, target, format)) {
+      return false;
+    }
+    return !exportLocalInvalid(ctx.context, target, format);
+  }
+
+  // updateExportActionState 同步导出弹窗按钮、掩码状态、链接陈旧提示与生成按钮文案。
+  function updateExportActionState() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    var canUse = exportCanUse(ctx);
+    var loading = ctx.check && ctx.check.status === 'loading';
+    var previewBtn = el('exportPreviewBtn');
+    if (previewBtn) {
+      previewBtn.disabled = loading || !canUse;
+    }
+    var downloadBtn = el('exportDownloadBtn');
+    if (downloadBtn) {
+      downloadBtn.disabled = loading || !canUse || !!ctx.downloading;
+    }
+    var checkBtn = el('exportCheckBtn');
+    if (checkBtn) {
+      checkBtn.disabled = !!loading;
+    }
+    var granted = ctx.granted;
+    var stale = !!ctx.grantStale;
+    var generateBtn = el('exportGrantGenerateBtn');
+    if (generateBtn) {
+      generateBtn.disabled = !!loading || !canUse || !!ctx.issuing || !!(granted && !stale);
+      if (ctx.issuing) {
+        generateBtn.textContent = ctx.issuingStage === 'check' ? '正在检查兼容性…' : '正在签发链接…';
+      } else if (granted) {
+        generateBtn.textContent = stale ? '重新签发订阅链接' : '已签发订阅链接';
+      } else {
+        generateBtn.textContent = '生成订阅链接';
+      }
+    }
+    var currentPath = granted && granted.currentPath ? granted.currentPath : '';
+    var blocked = !granted || stale || !canUse;
+    var copyBtn = el('exportGrantCopyBtn');
+    if (copyBtn) {
+      copyBtn.disabled = blocked || !currentPath;
+    }
+    var toggleBtn = el('exportGrantToggleBtn');
+    if (toggleBtn) {
+      toggleBtn.disabled = blocked || !currentPath;
+    }
+    var qrBtn = el('exportGrantQrBtn');
+    if (qrBtn) {
+      qrBtn.disabled = blocked || !currentPath;
+    }
+    var revokeBtn = el('exportGrantRevokeBtn');
+    if (revokeBtn) {
+      revokeBtn.disabled = !granted || !!ctx.revoking;
+    }
+    var notice = el('exportGrantNotice');
+    if (notice) {
+      if (granted && stale) {
+        notice.textContent = '授权条件已变更：当前链接仍按旧条件有效，需要重新签发后才会应用新条件。';
+        notice.hidden = false;
+      } else {
+        notice.textContent = '';
+        notice.hidden = true;
+      }
+    }
+    var pathInput = el('exportGrantPath');
+    if (pathInput && currentPath) {
+      pathInput.value = currentPath;
+    }
+  }
+
+  // runExportCheck 对当前管理 GET 执行 check=1 兼容检查，并用序号隔离旧响应。
+  async function runExportCheck() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    ctx.target = target;
+    ctx.format = format;
+    var seq = (state.exportCheckSeq += 1);
+    var selectionKey = exportSelectionKey(ctx.context, target, format);
+    ctx.check = { status: 'loading', code: '', message: '', resolvedTarget: '', selectionKey: selectionKey };
+    renderExportCheck();
+    updateExportActionState();
+    var url = exportURL(ctx.context, target, format, true);
+    try {
+      var result = await requestCheck(url);
+      if (state.export !== ctx || seq !== state.exportCheckSeq) {
+        return;
+      }
+      if (result.status === 401) {
+        lockSession('管理密钥无效或已失效，请重新输入');
+        return;
+      }
+      var body = result.body || {};
+      if (result.status === 200 && body.ok === true) {
+        ctx.check = {
+          status: 'ok',
+          code: '',
+          message: '',
+          resolvedTarget: typeof body.target === 'string' && body.target ? body.target : target,
+          selectionKey: selectionKey
+        };
+      } else if (result.status === 422 && body.ok === false) {
+        ctx.check = {
+          status: 'error',
+          code: typeof body.code === 'string' ? body.code : '',
+          message: typeof body.message === 'string' && body.message ? body.message : '当前选择与客户端不兼容',
+          resolvedTarget: '',
+          selectionKey: selectionKey
+        };
+      } else {
+        ctx.check = {
+          status: 'error',
+          code: '',
+          message: exportCheckFallback(result.status, body),
+          resolvedTarget: '',
+          selectionKey: selectionKey
+        };
+      }
+    } catch (error) {
+      if (state.export !== ctx || seq !== state.exportCheckSeq) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      ctx.check = {
+        status: 'error',
+        code: '',
+        message: describeError(error),
+        resolvedTarget: '',
+        selectionKey: selectionKey
+      };
+    }
+    renderExportCheck();
+    updateExportActionState();
+  }
+
+  // loadExportPreview 通过管理 GET 导出接口加载预览文本，不核销也不使用分享链接。
+  async function loadExportPreview() {
+    var ctx = state.export;
+    if (!ctx || !exportCanUse(ctx)) {
+      return;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    var seq = (state.exportPreviewSeq += 1);
+    var errorBox = el('exportPreviewError');
+    var textBox = el('exportPreviewText');
+    var loading = el('exportPreviewLoading');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    loading.hidden = false;
+    textBox.textContent = '';
+    try {
+      var result = await requestURL(API_BASE + exportURL(ctx.context, target, format, false), { text: true });
+      if (state.export !== ctx || seq !== state.exportPreviewSeq) {
+        return;
+      }
+      loading.hidden = true;
+      textBox.textContent = result.text || '';
+    } catch (error) {
+      if (state.export !== ctx || seq !== state.exportPreviewSeq) {
+        return;
+      }
+      loading.hidden = true;
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      errorBox.textContent = describeError(error);
+      errorBox.hidden = false;
+    }
+  }
+
+  // safeExportFilename 由资源名与解析后的目标生成安全下载文件名，去除路径分隔符与控制字符。
+  function safeExportFilename(context, target, format, resolvedTarget) {
+    var rawName = context && typeof context.name === 'string' ? context.name : '';
+    var cleaned = rawName.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    cleaned = cleaned.replace(/^\.+|\.+$/g, '');
+    if (cleaned.length > 64) {
+      cleaned = cleaned.slice(0, 64);
+    }
+    if (!cleaned) {
+      cleaned = 'stepout-export';
+    }
+    var resolved = target === 'auto' ? resolvedTarget : target;
+    resolved = typeof resolved === 'string' && /^[a-z]+$/.test(resolved) ? resolved : 'auto';
+    var ext = EXPORT_EXTENSIONS[resolved] || 'txt';
+    var suffix = format === 'profile' ? '-profile' : '-nodes';
+    return cleaned + '-' + resolved + suffix + '.' + ext;
+  }
+
+  // downloadExport 通过管理 GET 导出接口下载文件并触发浏览器安全文件名保存。
+  async function downloadExport() {
+    var ctx = state.export;
+    if (!ctx || !exportCanUse(ctx) || ctx.downloading) {
+      return;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    var selectionKey = exportSelectionKey(ctx.context, target, format);
+    state.exportDownloadSeq += 1;
+    ctx.downloading = true;
+    updateExportActionState();
+    var errorBox = el('exportError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    try {
+      var blob = await requestURL(API_BASE + exportURL(ctx.context, target, format, false), { blob: true });
+      if (state.export !== ctx || ctx.downloading !== true) {
+        return;
+      }
+      if (exportSelectionKey(ctx.context, el('exportTarget').value, el('exportFormat').value) !== selectionKey) {
+        return;
+      }
+      var resolved = target === 'auto' && ctx.check && ctx.check.resolvedTarget ? ctx.check.resolvedTarget : target;
+      var filename = safeExportFilename(ctx.context, target, format, resolved);
+      var objectURL = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = objectURL;
+      link.download = filename;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(function () {
+        URL.revokeObjectURL(objectURL);
+      }, 1000);
+      showToast('已开始下载 ' + filename, 'success');
+    } catch (error) {
+      if (state.export !== ctx) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      errorBox.textContent = describeError(error);
+      errorBox.hidden = false;
+    } finally {
+      if (state.export === ctx) {
+        ctx.downloading = false;
+        updateExportActionState();
+      }
+    }
+  }
+
+  // syncExportGrantFields 根据授权条件显示期限、次数或到期时间输入框。
+  function syncExportGrantFields() {
+    var mode = el('exportGrantMode') ? el('exportGrantMode').value : 'duration';
+    var durationField = el('exportGrantDurationField');
+    if (durationField) {
+      durationField.hidden = mode !== 'duration';
+    }
+    var countField = el('exportGrantCountField');
+    if (countField) {
+      countField.hidden = mode !== 'count';
+    }
+    var datetimeField = el('exportGrantDatetimeField');
+    if (datetimeField) {
+      datetimeField.hidden = mode !== 'datetime';
+    }
+  }
+
+  // exportGrantAuthFromForm 读取授权条件表单原始值，用于生成待提交参数与陈旧比对键。
+  function exportGrantAuthFromForm() {
+    return {
+      mode: el('exportGrantMode') ? el('exportGrantMode').value : 'duration',
+      count: el('exportGrantCount') ? el('exportGrantCount').value : '',
+      durationValue: el('exportGrantDurationValue') ? el('exportGrantDurationValue').value : '',
+      durationUnit: el('exportGrantDurationUnit') ? el('exportGrantDurationUnit').value : 'd',
+      datetime: el('exportGrantDatetime') ? el('exportGrantDatetime').value : '',
+      deviceName: el('exportGrantDeviceName') ? el('exportGrantDeviceName').value.trim() : '',
+      alias: el('exportGrantAlias') ? el('exportGrantAlias').value.trim() : ''
+    };
+  }
+
+  // exportGrantAuthKey 生成授权条件比对键，条件变化时提示需要重新签发。
+  function exportGrantAuthKey(auth) {
+    return [auth.mode, auth.count, auth.durationValue, auth.durationUnit, auth.datetime, auth.deviceName, auth.alias].join('|');
+  }
+
+  // collectExportGrantAuth 校验表单授权条件，失败时在错误区给出中文提示。
+  function collectExportGrantAuth(errorBox) {
+    var auth = exportGrantAuthFromForm();
+    if (auth.alias && !/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(auth.alias)) {
+      errorBox.textContent = '别名需为 3–32 位小写字母、数字或连字符，且首尾为字母或数字';
+      errorBox.hidden = false;
+      return null;
+    }
+    if (auth.mode === 'duration') {
+      var value = Number(auth.durationValue);
+      if (!Number.isFinite(value) || value <= 0) {
+        errorBox.textContent = '有效时长必须大于 0';
+        errorBox.hidden = false;
+        return null;
+      }
+    } else if (auth.mode === 'count') {
+      var count = Number(auth.count);
+      if (!Number.isInteger(count) || count <= 0) {
+        errorBox.textContent = '最多访问次数必须为正整数';
+        errorBox.hidden = false;
+        return null;
+      }
+    } else if (auth.mode === 'datetime') {
+      var ms = auth.datetime ? new Date(auth.datetime).getTime() : NaN;
+      if (!Number.isFinite(ms) || ms <= Date.now()) {
+        errorBox.textContent = '请选择未来的到期时间';
+        errorBox.hidden = false;
+        return null;
+      }
+    }
+    return auth;
+  }
+
+  // buildExportGrantPayload 组装现有 /token 签发请求，显式携带 target 与 format。
+  function buildExportGrantPayload(context, target, format, auth) {
+    var payload = {
+      type: context.kind === 'collection' ? 'col' : 'sub',
+      name: context.name,
+      target: target,
+      format: format,
+      options: { mode: auth.mode }
+    };
+    if (auth.deviceName) {
+      payload.deviceName = auth.deviceName;
+    }
+    if (auth.alias) {
+      payload.alias = auth.alias;
+    }
+    if (auth.mode === 'duration') {
+      payload.options.expiresUnit = auth.durationUnit;
+      payload.options.expiresValue = Number(auth.durationValue);
+    } else if (auth.mode === 'count') {
+      payload.count = Number(auth.count);
+      payload.options.count = Number(auth.count);
+    } else if (auth.mode === 'datetime') {
+      var ms = new Date(auth.datetime).getTime();
+      payload.exp = ms;
+      payload.options.exp = ms;
+    }
+    return payload;
+  }
+
+  // renderExportGrant 根据已签发路径与当前 target/format 更新专属链接，不重复签发。
+  function renderExportGrant() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    var granted = ctx.granted;
+    var wrap = el('exportGrantResultWrap');
+    if (!granted) {
+      if (wrap) {
+        wrap.hidden = true;
+      }
+      var emptyInput = el('exportGrantPath');
+      if (emptyInput) {
+        emptyInput.value = '';
+      }
+      clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+      updateExportActionState();
+      return;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    var relative = exportApplySelection(granted.basePath, target, format);
+    granted.currentPath = relative ? publicShareOrigin() + relative : '';
+    if (wrap) {
+      wrap.hidden = false;
+    }
+    var pathInput = el('exportGrantPath');
+    if (pathInput) {
+      pathInput.value = granted.currentPath;
+    }
+    clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+    setExportGrantVisible(false);
+    syncExportGrantStale();
+  }
+
+  // syncExportGrantStale 比较当前授权条件与已签发条件，条件变化时提示需要重新签发并停用复制/二维码。
+  function syncExportGrantStale() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    if (!ctx.granted) {
+      ctx.grantStale = false;
+      updateExportActionState();
+      return;
+    }
+    var stale = exportGrantAuthKey(exportGrantAuthFromForm()) !== ctx.granted.authKey;
+    if (stale !== ctx.grantStale) {
+      ctx.grantStale = stale;
+      if (stale) {
+        clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+        setExportGrantVisible(false);
+      }
+    }
+    updateExportActionState();
+  }
+
+  // setExportGrantVisible 控制导出弹窗专属链接的显示与掩码，显示后 30 秒自动隐藏并清除二维码。
+  function setExportGrantVisible(visible) {
+    var input = el('exportGrantPath');
+    if (!input) {
+      return;
+    }
+    input.type = visible ? 'text' : 'password';
+    setSecretButton('exportGrantToggleBtn', visible, '显示订阅链接', '隐藏订阅链接');
+    window.clearTimeout(state.maskTimers.exportGrant);
+    state.maskTimers.exportGrant = 0;
+    if (visible) {
+      state.maskTimers.exportGrant = window.setTimeout(function () {
+        setExportGrantVisible(false);
+        clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+      }, SECRET_REVEAL_MS);
+    }
+  }
+
+  // clearExportSensitive 清空导出弹窗中的令牌链接、二维码与异步状态，关闭弹窗或退出登录时调用。
+  function clearExportSensitive() {
+    state.export = null;
+    state.exportCheckSeq += 1;
+    state.exportPreviewSeq += 1;
+    state.exportGrantSeq += 1;
+    state.exportDownloadSeq += 1;
+    var errorBox = el('exportError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var wrap = el('exportGrantResultWrap');
+    if (wrap) {
+      wrap.hidden = true;
+    }
+    var input = el('exportGrantPath');
+    if (input) {
+      input.value = '';
+      input.type = 'password';
+    }
+    clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+    window.clearTimeout(state.maskTimers.exportGrant);
+    state.maskTimers.exportGrant = 0;
+    setSecretButton('exportGrantToggleBtn', false, '显示订阅链接', '隐藏订阅链接');
+    var previewText = el('exportPreviewText');
+    if (previewText) {
+      previewText.textContent = '';
+    }
+    var previewLoading = el('exportPreviewLoading');
+    if (previewLoading) {
+      previewLoading.hidden = true;
+    }
+    var previewError = el('exportPreviewError');
+    if (previewError) {
+      previewError.hidden = true;
+      previewError.textContent = '';
+    }
+    var notice = el('exportGrantNotice');
+    if (notice) {
+      notice.hidden = true;
+      notice.textContent = '';
+    }
+  }
+
+  // closeExportDialog 关闭统一导出弹窗并立即清除其中的敏感链接与二维码。
+  function closeExportDialog() {
+    closeDialog('exportDialog');
+    clearExportSensitive();
+  }
+
+  // clearQrCanvas 清空指定画布像素并隐藏外层容器，避免残留旧二维码。
+  function clearQrCanvas(canvasId, wrapId) {
+    var canvas = el(canvasId);
+    var wrap = el(wrapId);
+    if (canvas) {
+      if (window.StepoutQR && typeof window.StepoutQR.clear === 'function') {
+        try {
+          window.StepoutQR.clear(canvas);
+        } catch (ignored) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      } else {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    }
+    if (wrap) {
+      wrap.hidden = true;
+    }
+  }
+
+  // drawQrToCanvas 使用本地 StepoutQR 在 canvas 上绘制二维码，失败时清理画布并显示中文错误。
+  function drawQrToCanvas(canvasId, wrapId, text, errorBox) {
+    var canvas = el(canvasId);
+    var wrap = el(wrapId);
+    if (!canvas || !wrap) {
+      return false;
+    }
+    if (!window.StepoutQR || typeof window.StepoutQR.draw !== 'function') {
+      if (errorBox) {
+        errorBox.textContent = '二维码组件未加载，无法本机生成二维码';
+        errorBox.hidden = false;
+      }
+      return false;
+    }
+    try {
+      window.StepoutQR.draw(canvas, text);
+      wrap.hidden = false;
+      return true;
+    } catch (error) {
+      clearQrCanvas(canvasId, wrapId);
+      if (errorBox) {
+        errorBox.textContent = error && error.message ? error.message : '二维码生成失败';
+        errorBox.hidden = false;
+      }
+      return false;
+    }
+  }
+
+  // toggleExportGrantQr 按需在本地生成导出弹窗专属链接二维码，再次点击或超时后清除。
+  function toggleExportGrantQr() {
+    var ctx = state.export;
+    if (!ctx || !ctx.granted || ctx.grantStale) {
+      return;
+    }
+    var wrap = el('exportGrantQrWrap');
+    if (!wrap) {
+      return;
+    }
+    if (!wrap.hidden) {
+      clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+      return;
+    }
+    var full = ctx.granted.currentPath || '';
+    if (!full) {
+      return;
+    }
+    var errorBox = el('exportError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    if (drawQrToCanvas('exportGrantQrCanvas', 'exportGrantQrWrap', full, errorBox)) {
+      setExportGrantVisible(true);
+    }
+  }
+
+  // handleExportSelectionChange 在客户端或内容类型变化时只更新链接与检查状态，不重复签发。
+  function handleExportSelectionChange() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    ctx.target = el('exportTarget').value;
+    ctx.format = el('exportFormat').value;
+    ctx.grantEpoch = (ctx.grantEpoch || 0) + 1;
+    if (ctx.issuing) {
+      ctx.issuing = false;
+      ctx.issuingStage = '';
+    }
+    state.exportPreviewSeq += 1;
+    var errorBox = el('exportError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    var previewText = el('exportPreviewText');
+    if (previewText) {
+      previewText.textContent = '';
+    }
+    var previewError = el('exportPreviewError');
+    if (previewError) {
+      previewError.hidden = true;
+      previewError.textContent = '';
+    }
+    var previewLoading = el('exportPreviewLoading');
+    if (previewLoading) {
+      previewLoading.hidden = true;
+    }
+    clearQrCanvas('exportGrantQrCanvas', 'exportGrantQrWrap');
+    if (ctx.granted) {
+      renderExportGrant();
+    } else {
+      updateExportActionState();
+    }
+    runExportCheck();
+  }
+
+  // handleExportGrantAuthChange 在授权条件变化时标记已签发链接需要重新签发，并作废在途请求。
+  function handleExportGrantAuthChange() {
+    var ctx = state.export;
+    if (!ctx) {
+      return;
+    }
+    ctx.grantEpoch = (ctx.grantEpoch || 0) + 1;
+    syncExportGrantStale();
+  }
+
+  // issueExportGrant 显式签发专属订阅链接：先执行 check=1 兼容检查，再调用既有 /token 接口。
+  async function issueExportGrant() {
+    var ctx = state.export;
+    if (!ctx || ctx.issuing) {
+      return;
+    }
+    var target = el('exportTarget').value;
+    var format = el('exportFormat').value;
+    var errorBox = el('exportError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    if (!exportCanUse(ctx)) {
+      errorBox.textContent = '当前选择未通过兼容性检查，无法签发订阅链接';
+      errorBox.hidden = false;
+      return;
+    }
+    if (ctx.granted && !ctx.grantStale) {
+      return;
+    }
+    var auth = collectExportGrantAuth(errorBox);
+    if (!auth) {
+      return;
+    }
+    var epoch = ctx.grantEpoch;
+    ctx.issuing = true;
+    ctx.issuingStage = 'check';
+    updateExportActionState();
+    try {
+      var checkResult = await requestCheck(exportURL(ctx.context, target, format, true));
+      if (state.export !== ctx || ctx.grantEpoch !== epoch) {
+        return;
+      }
+      if (checkResult.status === 401) {
+        lockSession('管理密钥无效或已失效，请重新输入');
+        return;
+      }
+      var body = checkResult.body || {};
+      if (checkResult.status !== 200 || body.ok !== true) {
+        var message = body && typeof body.message === 'string' && body.message ? body.message : exportCheckFallback(checkResult.status, body);
+        ctx.check = {
+          status: 'error',
+          code: body && typeof body.code === 'string' ? body.code : '',
+          message: message,
+          resolvedTarget: '',
+          selectionKey: exportSelectionKey(ctx.context, target, format)
+        };
+        renderExportCheck();
+        updateExportActionState();
+        errorBox.textContent = '签发前检查未通过：' + message;
+        errorBox.hidden = false;
+        return;
+      }
+      ctx.check = {
+        status: 'ok',
+        code: '',
+        message: '',
+        resolvedTarget: typeof body.target === 'string' && body.target ? body.target : target,
+        selectionKey: exportSelectionKey(ctx.context, target, format)
+      };
+      ctx.issuingStage = 'issue';
+      renderExportCheck();
+      updateExportActionState();
+      var payload = buildExportGrantPayload(ctx.context, target, format, auth);
+      var data = await request('/token', { method: 'POST', body: payload });
+      if (state.export !== ctx || ctx.grantEpoch !== epoch) {
+        return;
+      }
+      var path = data && typeof data.path === 'string' ? data.path : '';
+      var basePath = exportApplySelection(path, '', '');
+      if (!basePath) {
+        errorBox.textContent = '服务端未返回可用的同源订阅链接路径';
+        errorBox.hidden = false;
+        return;
+      }
+      ctx.granted = {
+        id: data && typeof data.id === 'string' ? data.id : '',
+        token: data && typeof data.token === 'string' ? data.token : '',
+        path: data.path,
+        basePath: basePath,
+        authKey: exportGrantAuthKey(exportGrantAuthFromForm()),
+        name: ctx.context.name || ''
+      };
+      ctx.grantStale = false;
+      renderExportGrant();
+      showToast('订阅链接已签发', 'success');
+    } catch (error) {
+      if (state.export !== ctx) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      handleError(error, errorBox);
+    } finally {
+      if (state.export === ctx) {
+        ctx.issuing = false;
+        ctx.issuingStage = '';
+        updateExportActionState();
+      }
+    }
+  }
+
+  // revokeExportGrant 撤销当前弹窗内已签发的专属链接，复用现有授权撤销接口。
+  async function revokeExportGrant() {
+    var ctx = state.export;
+    if (!ctx || !ctx.granted || ctx.revoking) {
+      return;
+    }
+    var granted = ctx.granted;
+    var ok = await askConfirm('确定撤销该专属订阅链接？撤销后所有使用该链接的访问将立即失效。', '确认撤销');
+    if (!ok || state.export !== ctx || ctx.granted !== granted) {
+      return;
+    }
+    ctx.revoking = true;
+    updateExportActionState();
+    var errorBox = el('exportError');
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    try {
+      if (granted.id) {
+        await request('/tokens/' + encodeURIComponent(granted.id), { method: 'DELETE' });
+      } else if (granted.token) {
+        await request('/token/' + encodeURIComponent(granted.token), { method: 'DELETE' });
+      }
+      if (state.export !== ctx || ctx.granted !== granted) {
+        return;
+      }
+      ctx.granted = null;
+      ctx.grantStale = false;
+      renderExportGrant();
+      showToast('订阅链接已撤销', 'success');
+    } catch (error) {
+      if (state.export !== ctx) {
+        return;
+      }
+      if (error && error.status === 401) {
+        lockSession(describeError(error));
+        return;
+      }
+      handleError(error, errorBox);
+    } finally {
+      if (state.export === ctx) {
+        ctx.revoking = false;
+        updateExportActionState();
+      }
+    }
+  }
+
+  // openExport 打开统一导出弹窗并执行首次不核销兼容检查；此函数不签发令牌。
+  function openExport(context) {
+    clearExportSensitive();
+    state.export = {
+      context: context,
+      target: 'auto',
+      format: 'nodes',
+      check: { status: 'idle', code: '', message: '', resolvedTarget: '', selectionKey: '' },
+      granted: null,
+      grantStale: false,
+      issuing: false,
+      issuingStage: '',
+      revoking: false,
+      downloading: false,
+      grantEpoch: 0
+    };
+    el('exportTitle').textContent = context.kind === 'collection' ? '导出组合订阅' : '导出订阅';
+    el('exportSubtitle').textContent = context.name || '';
+    el('exportTarget').value = 'auto';
+    el('exportFormat').value = 'nodes';
+    el('exportGrantMode').value = 'duration';
+    el('exportGrantDurationValue').value = '30';
+    el('exportGrantDurationUnit').value = 'd';
+    el('exportGrantCount').value = '10';
+    el('exportGrantDatetime').value = '';
+    el('exportGrantDeviceName').value = '';
+    el('exportGrantAlias').value = '';
+    var errorBox = el('exportError');
+    if (errorBox) {
+      errorBox.hidden = true;
+      errorBox.textContent = '';
+    }
+    syncExportGrantFields();
+    renderExportCheck();
+    updateExportActionState();
+    showDialog('exportDialog');
+    runExportCheck();
+  }
+
+  function previewURL(context, target, force, format) {
+    var params = ['target=' + encodeURIComponent(target)];
+    if (format && context.kind !== 'files') {
+      params.push('format=' + encodeURIComponent(format));
+    }
+    if (force) {
+      params.push('refresh=true');
+    }
+    var query = '?' + params.join('&');
     if (context.kind === 'subscriptions') {
       return '/subscriptions/' + encodeURIComponent(context.id) + '/export' + query;
     }
@@ -2541,12 +3766,19 @@
   function openPreview(context, target) {
     state.preview = {
       context: context,
-      target: target || (context.kind === 'files' ? 'text' : 'clash')
+      target: target || (context.kind === 'files' ? 'text' : 'clash'),
+      format: ''
     };
     el('previewTitle').textContent = context.kind === 'collection' ? '组合订阅多目标预览' : '多目标导出预览';
     el('previewSubtitle').textContent = context.name || '';
     el('previewTargetWrap').hidden = context.kind === 'files';
     el('previewTarget').value = state.preview.target;
+    if (el('previewFormatWrap')) {
+      el('previewFormatWrap').hidden = context.kind === 'files';
+    }
+    if (el('previewFormat')) {
+      el('previewFormat').value = '';
+    }
     el('previewError').hidden = true;
     el('previewError').textContent = '';
     el('previewText').textContent = '';
@@ -2560,6 +3792,7 @@
     }
     var context = state.preview.context;
     var target = state.preview.target;
+    var format = state.preview.format || '';
     state.previewSeq += 1;
     var seq = state.previewSeq;
     var loading = el('previewLoading');
@@ -2569,7 +3802,7 @@
     loading.hidden = false;
     el('previewText').textContent = '';
     try {
-      var result = await request(previewURL(context, target, force), { text: true });
+      var result = await request(previewURL(context, target, force, format), { text: true });
       if (seq !== state.previewSeq) {
         return;
       }
@@ -2592,6 +3825,42 @@
     }
   }
 
+  // renderSharePath 根据当前客户端与内容类型选择更新分享链接展示，只改 URL 不重新生成分享令牌。
+  function renderSharePath() {
+    if (!state.share) {
+      return;
+    }
+    var target = el('shareTarget') ? el('shareTarget').value : '';
+    var format = el('shareFormat') ? el('shareFormat').value : '';
+    var full = '';
+    if (state.share.path) {
+      if (!target && !format) {
+        full = publicShareOrigin() + state.share.path;
+      } else {
+        full = publicShareOrigin() + exportApplySelection(state.share.path, target, format);
+      }
+    }
+    el('sharePath').value = full;
+  }
+
+  // syncShareSelection 规范分享弹窗的客户端与内容类型选择：自动识别仅允许 nodes，并同步中文提示。
+  function syncShareSelection() {
+    var target = el('shareTarget') ? el('shareTarget').value : '';
+    var formatSelect = el('shareFormat');
+    if (target === 'auto' && formatSelect && !formatSelect.value) {
+      formatSelect.value = 'nodes';
+    }
+    var hint = el('shareSelectionHint');
+    if (hint) {
+      var text = '默认保持旧行为；选择客户端或内容类型后会追加 target 与 format 查询参数，只更新链接，不会重新生成分享令牌。分享链接不执行兼容性检查（不接受 check 参数），不兼容的选择在访问时会返回 422。';
+      if (target === 'auto' && (!formatSelect || formatSelect.value !== 'nodes')) {
+        text += ' 自动识别仅支持节点列表（nodes），当前选择在访问时会返回 422。';
+      }
+      hint.textContent = text;
+    }
+    renderSharePath();
+  }
+
   function openShare(context) {
     state.share = { context: context, path: '' };
     el('shareTitle').textContent = '分享链接';
@@ -2600,6 +3869,13 @@
     el('shareError').textContent = '';
     el('shareResult').hidden = true;
     el('sharePath').value = '';
+    if (el('shareTarget')) {
+      el('shareTarget').value = '';
+    }
+    if (el('shareFormat')) {
+      el('shareFormat').value = '';
+    }
+    syncShareSelection();
     el('sharePending').hidden = true;
     showDialog('shareDialog');
     generateShare();
@@ -2624,7 +3900,7 @@
       if (!state.backend.loaded) {
         await loadBackendMeta();
       }
-      el('sharePath').value = state.share.path ? publicShareOrigin() + state.share.path : '';
+      renderSharePath();
       el('shareResult').hidden = false;
       showToast('分享链接已生成', 'success');
       loadView(state.view);
@@ -4802,6 +6078,8 @@
             finishConfirm(false);
           } else if (id === 'restorePreviewDialog') {
             finishRestorePreview(false);
+          } else if (id === 'exportDialog') {
+            closeExportDialog();
           } else {
             closeDialog(id);
           }
@@ -4874,14 +6152,58 @@
         loadPreview(false);
       }
     });
+    el('previewFormat').addEventListener('change', function () {
+      if (state.preview) {
+        state.preview.format = el('previewFormat').value;
+        loadPreview(false);
+      }
+    });
     el('reloadPreviewBtn').addEventListener('click', function () { loadPreview(true); });
     el('copyPreviewBtn').addEventListener('click', function () { copyText(el('previewText').textContent); });
     el('copyShareBtn').addEventListener('click', function () { copyText(el('sharePath').value); });
     el('regenerateShareBtn').addEventListener('click', generateShare);
     el('revokeShareBtn').addEventListener('click', revokeShare);
+    el('shareTarget').addEventListener('change', syncShareSelection);
+    el('shareFormat').addEventListener('change', syncShareSelection);
+
+    el('exportTarget').addEventListener('change', handleExportSelectionChange);
+    el('exportFormat').addEventListener('change', handleExportSelectionChange);
+    el('exportCheckBtn').addEventListener('click', runExportCheck);
+    el('exportPreviewBtn').addEventListener('click', loadExportPreview);
+    el('exportDownloadBtn').addEventListener('click', downloadExport);
+    el('exportForm').addEventListener('submit', function (event) {
+      event.preventDefault();
+      runExportCheck();
+    });
+    el('exportGrantMode').addEventListener('change', function () {
+      syncExportGrantFields();
+      handleExportGrantAuthChange();
+    });
+    var grantAuthIds = ['exportGrantDurationValue', 'exportGrantDurationUnit', 'exportGrantCount', 'exportGrantDatetime', 'exportGrantDeviceName', 'exportGrantAlias'];
+    for (var egi = 0; egi < grantAuthIds.length; egi += 1) {
+      var authInput = el(grantAuthIds[egi]);
+      if (authInput) {
+        authInput.addEventListener('input', handleExportGrantAuthChange);
+        authInput.addEventListener('change', handleExportGrantAuthChange);
+      }
+    }
+    el('exportGrantGenerateBtn').addEventListener('click', issueExportGrant);
+    el('exportGrantCopyBtn').addEventListener('click', function () { copyText(el('exportGrantPath').value); });
+    el('exportGrantToggleBtn').addEventListener('click', function () {
+      setExportGrantVisible(el('exportGrantPath').type !== 'text');
+    });
+    el('exportGrantQrBtn').addEventListener('click', toggleExportGrantQr);
+    el('exportGrantRevokeBtn').addEventListener('click', revokeExportGrant);
+    el('exportDialog').addEventListener('close', function () {
+      var dialog = el('exportDialog');
+      if (!dialog || !dialog.open) {
+        clearExportSensitive();
+      }
+    });
 
     el('tokenForm').addEventListener('submit', submitToken);
     el('tokenMode').addEventListener('change', syncTokenFields);
+    el('tokenType').addEventListener('change', syncTokenFields);
     el('tokenRefreshBtn').addEventListener('click', function () { loadTokens(false); });
     el('sessionRefreshBtn').addEventListener('click', function () { loadSessions(false); });
     el('apiTokenForm').addEventListener('submit', submitApiToken);
@@ -4902,6 +6224,11 @@
     el('tokenShortToggleBtn').addEventListener('click', function () {
       setTokenShortVisible(el('tokenShortValue').type !== 'text');
     });
+    el('tokenPathCopyBtn').addEventListener('click', function () { copyText(el('tokenPathValue').value); });
+    el('tokenPathToggleBtn').addEventListener('click', function () {
+      setTokenPathVisible(el('tokenPathValue').type !== 'text');
+    });
+    el('tokenPathQrBtn').addEventListener('click', toggleTokenPathQr);
     el('restorePreviewConfirmBtn').addEventListener('click', function () { finishRestorePreview(true); });
     el('restorePreviewCancelBtn').addEventListener('click', function () { finishRestorePreview(false); });
     el('restorePreviewDialog').addEventListener('close', function () {

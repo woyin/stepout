@@ -8,6 +8,7 @@
   <title>Stepout 管理工作台</title>
   <link rel="icon" href="/studio/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/studio/studio.css">
+  <script src="/studio/qr.js" defer></script>
   <script src="/studio/studio.js" defer></script>
 </head>
 <body>
@@ -296,8 +297,33 @@
                 <label class="field-label" for="tokenAlias">短链别名（可选）</label>
                 <input id="tokenAlias" class="input code" type="text" maxlength="32" placeholder="3–32 位小写字母、数字或连字符" autocomplete="off" autocapitalize="off" spellcheck="false">
               </div>
+              <div class="field">
+                <label class="field-label" for="tokenTarget">客户端（可选）</label>
+                <select id="tokenTarget" class="input">
+                  <option value="">默认（旧行为）</option>
+                  <option value="auto">自动识别（按设备 UA）</option>
+                  <option value="uri">通用 URI 明文</option>
+                  <option value="base64">通用 Base64</option>
+                  <option value="clash">Clash</option>
+                  <option value="mihomo">Mihomo</option>
+                  <option value="stash">Stash</option>
+                  <option value="surge">Surge</option>
+                  <option value="loon">Loon</option>
+                  <option value="shadowrocket">Shadowrocket</option>
+                  <option value="egern">Egern</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="tokenFormat">内容类型（可选）</label>
+                <select id="tokenFormat" class="input">
+                  <option value="">默认（旧行为）</option>
+                  <option value="nodes">节点列表</option>
+                  <option value="profile">完整配置</option>
+                </select>
+              </div>
             </div>
             <p class="field-hint">填写别名后服务端会返回 /share/s/{别名}/{令牌} 短路径；别名需 3–32 位小写字母、数字或连字符，且首尾为字母或数字。</p>
+            <p id="tokenTargetHint" class="field-hint">选择客户端与内容类型后，签发结果会给出对应格式的专属订阅链接；文件资源不支持客户端与内容类型选择。</p>
             <p id="tokenError" class="form-error" role="alert" hidden></p>
             <div class="toolbar toolbar-left">
               <button id="tokenSubmitBtn" class="btn primary" type="submit">签发令牌</button>
@@ -318,6 +344,19 @@
                 <button id="tokenShortToggleBtn" class="btn ghost" type="button" aria-label="显示短链接" aria-pressed="false">显示</button>
               </div>
               <p class="field-hint">短链接基于可信同源或校验过的公开分享源显示，默认掩码，显示 30 秒后自动隐藏；切换视图或退出登录后立即清除。</p>
+            </div>
+            <div id="tokenPathWrap" hidden>
+              <label class="field-label" for="tokenPathValue">专属订阅链接（仅显示一次）</label>
+              <div class="copy-row">
+                <input id="tokenPathValue" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button id="tokenPathCopyBtn" class="btn primary" type="button">复制链接</button>
+                <button id="tokenPathToggleBtn" class="btn ghost" type="button" aria-label="显示订阅链接" aria-pressed="false">显示</button>
+                <button id="tokenPathQrBtn" class="btn ghost" type="button">二维码</button>
+              </div>
+              <p class="field-hint">专属链接包含访问令牌，默认掩码；显示或二维码 30 秒后自动隐藏并清除，切换视图或退出登录后立即清除。</p>
+              <div id="tokenPathQrWrap" class="qr-wrap" hidden>
+                <canvas id="tokenPathQrCanvas" class="qr-canvas" aria-label="专属订阅链接二维码"></canvas>
+              </div>
             </div>
             <p class="field-hint">令牌明文不会再次出现在列表中，请及时复制保存。</p>
           </div>
@@ -879,6 +918,125 @@
     </form>
   </dialog>
 
+  <dialog id="exportDialog" class="modal modal-wide export-dialog" aria-labelledby="exportTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="exportTitle">导出</h2>
+        <p id="exportSubtitle" class="muted">选择客户端与内容类型，检查兼容性后预览、下载或签发专属订阅链接。</p>
+      </div>
+      <button class="icon-btn" type="button" data-close="exportDialog" aria-label="关闭导出窗口">×</button>
+    </div>
+    <form id="exportForm" class="modal-body" novalidate>
+      <p id="exportError" class="form-error" role="alert" hidden></p>
+      <div class="export-block">
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="exportTarget">导出客户端</label>
+            <select id="exportTarget" class="input">
+              <option value="auto">自动识别（按设备 UA）</option>
+              <option value="uri">通用 URI 明文</option>
+              <option value="base64">通用 Base64</option>
+              <option value="clash">Clash</option>
+              <option value="mihomo">Mihomo</option>
+              <option value="stash">Stash</option>
+              <option value="surge">Surge</option>
+              <option value="loon">Loon</option>
+              <option value="shadowrocket">Shadowrocket</option>
+              <option value="egern">Egern</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="exportFormat">内容类型</label>
+            <select id="exportFormat" class="input">
+              <option value="nodes">节点列表（nodes）</option>
+              <option value="profile">完整配置（profile）</option>
+            </select>
+          </div>
+        </div>
+        <p id="exportRuleHint" class="field-hint">自动识别只支持节点列表；检查与预览按当前浏览器 UA 判断，实际结果以访问设备的 UA 为准。</p>
+        <div id="exportCheckState" class="export-check" role="status" aria-live="polite">尚未检查兼容性。</div>
+        <p id="exportCheckCode" class="field-hint" hidden></p>
+        <div class="toolbar toolbar-left">
+          <button id="exportCheckBtn" class="btn ghost" type="button">重新检查兼容性</button>
+          <button id="exportPreviewBtn" class="btn ghost" type="button">预览内容</button>
+          <button id="exportDownloadBtn" class="btn primary" type="button">下载文件</button>
+        </div>
+        <p id="exportPreviewError" class="form-error" role="alert" hidden></p>
+        <div class="preview-body export-preview-body">
+          <pre id="exportPreviewText" class="preview-text export-preview-text" tabindex="0" aria-label="导出内容预览"></pre>
+          <p id="exportPreviewLoading" class="preview-loading" hidden>正在生成导出内容…</p>
+        </div>
+      </div>
+      <div class="export-block">
+        <h3 class="panel-subtitle">专属订阅链接</h3>
+        <p class="field-hint">只有点击“生成订阅链接”才会签发；签发前检查会自动执行不核销的兼容性检查。切换客户端或内容类型只更新链接，不重复签发；修改授权条件后需重新签发。</p>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="exportGrantMode">授权条件</label>
+            <select id="exportGrantMode" class="input">
+              <option value="duration">限时</option>
+              <option value="count">限次</option>
+              <option value="datetime">到期时间</option>
+              <option value="none">不限</option>
+            </select>
+          </div>
+          <div class="field" id="exportGrantDurationField">
+            <label class="field-label" for="exportGrantDurationValue">有效时长</label>
+            <div class="secret-row">
+              <input id="exportGrantDurationValue" class="input" type="number" min="1" step="1" value="30">
+              <select id="exportGrantDurationUnit" class="input select-compact">
+                <option value="m">分钟</option>
+                <option value="h">小时</option>
+                <option value="d" selected>天</option>
+                <option value="w">周</option>
+                <option value="y">年</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="exportGrantCountField" hidden>
+            <label class="field-label" for="exportGrantCount">最多访问次数</label>
+            <input id="exportGrantCount" class="input" type="number" min="1" step="1" value="10">
+          </div>
+          <div class="field" id="exportGrantDatetimeField" hidden>
+            <label class="field-label" for="exportGrantDatetime">到期时间</label>
+            <input id="exportGrantDatetime" class="input" type="datetime-local">
+          </div>
+          <div class="field">
+            <label class="field-label" for="exportGrantDeviceName">设备名称（可选）</label>
+            <input id="exportGrantDeviceName" class="input" type="text" maxlength="128" placeholder="例如：家里的 Mac 或 iPhone" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="field-label" for="exportGrantAlias">短链别名（可选）</label>
+            <input id="exportGrantAlias" class="input code" type="text" maxlength="32" placeholder="3–32 位小写字母、数字或连字符" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+        </div>
+        <p id="exportGrantNotice" class="notice-inline" hidden></p>
+        <div class="toolbar toolbar-left">
+          <button id="exportGrantGenerateBtn" class="btn primary" type="button">生成订阅链接</button>
+        </div>
+        <div id="exportGrantResultWrap" class="panel panel-soft export-grant-result" hidden>
+          <label class="field-label" for="exportGrantPath">专属订阅链接（仅显示一次）</label>
+          <div class="copy-row">
+            <input id="exportGrantPath" class="input code" type="password" readonly autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button id="exportGrantCopyBtn" class="btn primary" type="button">复制链接</button>
+            <button id="exportGrantToggleBtn" class="btn ghost" type="button" aria-label="显示专属订阅链接" aria-pressed="false">显示</button>
+            <button id="exportGrantQrBtn" class="btn ghost" type="button">二维码</button>
+          </div>
+          <p class="field-hint">默认掩码，显示或二维码 30 秒后自动隐藏并清除；关闭弹窗或退出登录立即清空，不写入浏览器存储。</p>
+          <div id="exportGrantQrWrap" class="qr-wrap" hidden>
+            <canvas id="exportGrantQrCanvas" class="qr-canvas" aria-label="专属订阅链接二维码"></canvas>
+          </div>
+          <div class="toolbar toolbar-left">
+            <button id="exportGrantRevokeBtn" class="btn danger" type="button">撤销该链接</button>
+          </div>
+        </div>
+      </div>
+    </form>
+    <div class="modal-actions">
+      <button class="btn primary" type="button" data-close="exportDialog">完成</button>
+    </div>
+  </dialog>
+
   <dialog id="previewDialog" class="modal modal-wide" aria-labelledby="previewTitle">
     <div class="modal-head">
       <div>
@@ -893,11 +1051,22 @@
         <select id="previewTarget" class="input select-compact">
           <option value="clash">Clash</option>
           <option value="mihomo">Mihomo</option>
+          <option value="stash">Stash</option>
           <option value="surge">Surge</option>
           <option value="loon">Loon</option>
           <option value="egern">Egern</option>
           <option value="shadowrocket">Shadowrocket</option>
           <option value="uri">URI 列表</option>
+          <option value="base64">Base64 列表</option>
+          <option value="auto">自动识别（按设备 UA）</option>
+        </select>
+      </label>
+      <label class="inline-field" id="previewFormatWrap">
+        <span>内容类型</span>
+        <select id="previewFormat" class="input select-compact">
+          <option value="">默认（旧行为）</option>
+          <option value="nodes">节点列表</option>
+          <option value="profile">完整配置</option>
         </select>
       </label>
       <div class="preview-actions">
@@ -925,6 +1094,33 @@
     </div>
     <div class="modal-body">
       <p id="shareError" class="form-error" role="alert" hidden></p>
+      <div class="field-grid">
+        <div class="field">
+          <label class="field-label" for="shareTarget">客户端（可选）</label>
+          <select id="shareTarget" class="input">
+            <option value="">默认（旧行为）</option>
+            <option value="auto">自动识别（按设备 UA）</option>
+            <option value="uri">通用 URI 明文</option>
+            <option value="base64">通用 Base64</option>
+            <option value="clash">Clash</option>
+            <option value="mihomo">Mihomo</option>
+            <option value="stash">Stash</option>
+            <option value="surge">Surge</option>
+            <option value="loon">Loon</option>
+            <option value="shadowrocket">Shadowrocket</option>
+            <option value="egern">Egern</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="shareFormat">内容类型（可选）</label>
+          <select id="shareFormat" class="input">
+            <option value="">默认（旧行为）</option>
+            <option value="nodes">节点列表</option>
+            <option value="profile">完整配置</option>
+          </select>
+        </div>
+      </div>
+      <p id="shareSelectionHint" class="field-hint">默认保持旧行为；选择客户端或内容类型后会追加 target 与 format 查询参数，只更新链接，不会重新生成分享令牌。分享链接不执行兼容性检查（不接受 check 参数），不兼容的选择在访问时会返回 422。</p>
       <div id="shareResult" hidden>
         <label class="field-label" for="sharePath">分享路径</label>
         <div class="copy-row">

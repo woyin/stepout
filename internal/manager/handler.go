@@ -297,6 +297,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.method(w)
 				return
 			}
+			r = r.WithContext(withManagementExport(r.Context()))
 			h.handleExport(w, r, kind, id, "", r.URL.Query().Get("refresh") == "true")
 		case "share":
 			if r.Method != http.MethodPost && r.Method != http.MethodDelete {
@@ -431,8 +432,11 @@ func (h *Handler) writeExport(w http.ResponseWriter, r *http.Request, rd types.R
 		io.WriteString(w, rd.Body)
 	}
 }
-func (h *Handler) export(ctx context.Context, r Record, target string, force bool) (types.ResponseData, string, error) {
-	key := outputKey(r, target)
+
+// export 按目标与可选格式执行缓存、flight 合并、强刷与 stale 回退；省略格式保持旧语义。
+func (h *Handler) export(ctx context.Context, r Record, target string, force bool, formats ...string) (types.ResponseData, string, error) {
+	format := exportFormatArgument(formats)
+	key := outputKeyMode(r, target, format)
 	started := time.Now()
 	defer func() { h.stats.observe("export", time.Since(started)) }()
 	ctx = withSourceValidation(ctx)
@@ -456,10 +460,10 @@ func (h *Handler) export(ctx context.Context, r Record, target string, force boo
 		// A force request may share another force, but must revalidate after an
 		// ordinary conversion that only reused a fresh source file.
 		if force && !existing.forced {
-			return h.export(ctx, r, target, true)
+			return h.export(ctx, r, target, true, format)
 		}
 		if existing.err != nil {
-			return h.exportFailure(r, target, force, existing.err)
+			return h.exportFailureMode(r, target, format, force, existing.err)
 		}
 		rd, err := h.result(key, existing)
 		state := "MISS"
@@ -483,21 +487,21 @@ func (h *Handler) export(ctx context.Context, r Record, target string, force boo
 				h.note(r, target, started, err)
 			} else {
 				ctx = context.WithValue(ctx, preparedNodesKey{}, nodes)
-				f.body, f.err = h.produce(ctx, r, key, target)
+				f.body, f.err = h.produce(ctx, r, key, target, format)
 				release()
 			}
 		} else {
-			f.body, f.err = h.produce(ctx, r, key, target)
+			f.body, f.err = h.produce(ctx, r, key, target, format)
 		}
 	} else {
-		f.body, f.err = h.produce(ctx, r, key, target)
+		f.body, f.err = h.produce(ctx, r, key, target, format)
 	}
 	h.mu.Lock()
 	delete(h.flights, key)
 	close(f.done)
 	h.mu.Unlock()
 	if f.err != nil {
-		return h.exportFailure(r, target, force, f.err)
+		return h.exportFailureMode(r, target, format, force, f.err)
 	}
 	rd, err := h.result(key, f)
 	state := "MISS"
@@ -522,7 +526,10 @@ func (h *Handler) result(key string, f *flight) (types.ResponseData, error) {
 	}
 	return rd, nil
 }
-func (h *Handler) produce(ctx context.Context, r Record, key, target string) (out types.ResponseData, err error) {
+
+// produce 按目标与可选格式生成内容并通过既有发布策略写入缓存；省略格式保持旧语义。
+func (h *Handler) produce(ctx context.Context, r Record, key, target string, formats ...string) (out types.ResponseData, err error) {
+	format := exportFormatArgument(formats)
 	started := time.Now().UTC()
 	defer func() { h.note(r, target, started, err) }()
 	if err := ctx.Err(); err != nil {
@@ -570,7 +577,7 @@ func (h *Handler) produce(ctx context.Context, r Record, key, target string) (ou
 		if err := ctx.Err(); err != nil {
 			return types.ResponseData{}, err
 		}
-		rd, err = h.render(r, all, key, target)
+		rd, err = h.render(r, all, key, target, format)
 		if err != nil {
 			return types.ResponseData{}, err
 		}
@@ -730,14 +737,22 @@ func (h *Handler) readNodes(ctx context.Context, r Record) ([]subscription.Node,
 	return nodes, err
 }
 
+// outputKey 返回缺省格式下的旧输出缓存键，保持旧缓存行为不变。
 func outputKey(r Record, target string) string {
-	return "managed:v3:" + digest(r.ID+"\x00"+revision(r)+"\x00"+target)
+	return outputKeyMode(r, target, exportFormatLegacy)
 }
+
+// exportFailure 保留旧签名，按缺省格式处理导出失败与 stale 回退。
 func (h *Handler) exportFailure(r Record, target string, force bool, err error) (types.ResponseData, string, error) {
+	return h.exportFailureMode(r, target, exportFormatLegacy, force, err)
+}
+
+// exportFailureMode 按目标与格式独立回退保留的旧成品，避免不同格式串用。
+func (h *Handler) exportFailureMode(r Record, target, format string, force bool, err error) (types.ResponseData, string, error) {
 	h.stats.exportErrors.Add(1)
 	if !force && !r.Spec.Refresh.DisableStale && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrConflict) {
 		if current, e := h.store.Meta(r.Kind, r.ID); e == nil && revision(current.record()) == revision(r) {
-			if rd, ok := h.cfg.Cache.GetRetained(outputKey(r, target)); ok {
+			if rd, ok := h.cfg.Cache.GetRetained(outputKeyMode(r, target, format)); ok {
 				if h.staleOutputAllowed(rd, r) {
 					h.stats.staleResponses.Add(1)
 					return rd, "STALE", nil

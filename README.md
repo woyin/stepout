@@ -153,7 +153,7 @@ go test -race ./internal/server -run 'TestConversionLink|TestShortShare|TestStud
 
 ### 分享/下载令牌与设备名
 
-- `POST /api/v1/token` 签发 `sub` / `file` / `col` 令牌，可带 `deviceName`（最多 128 字节）与 `token` 自定义值（最多 512 字节）；支持限次、限时（`duration` / `count` / `datetime` / `none`），未知期限模式拒绝签发。
+- `POST /api/v1/token` 签发 `sub` / `file` / `col` 令牌，可带 `deviceName`（最多 128 字节）与 `token` 自定义值（最多 512 字节）；支持限次、限时、到期时间与不限（`duration` / `count` / `datetime` / `none`，`none` 不得混用任何次数或过期参数），未知期限模式拒绝签发。可选扁平 `target` / `format`（仅 `sub`/`col` 且需通过静态组合与资源存在校验），响应新增同源相对路径 `data.path`；详见下文第31–33批小节。
 - 明文令牌仅在签发响应返回一次；列表不返回明文，包含独立随机 `id`、`kind/name/deviceName/used/count/expires/lastUsedAt`。`DELETE /api/v1/tokens/<id>` 按 ID 撤销；`DELETE /api/v1/token/<token>` 保留旧明文撤销入口。单一存储统一授权，管理域与旧域分享共用同一计数；授权记录最多 100000 条。
 - 命名分享 `/share/sub|col|file/<name>` 每次访问都核销次数（包括缓存命中）并更新 `lastUsedAt`，撤销立即生效。
 
@@ -301,7 +301,7 @@ go test -race ./internal/manager -run 'TestNotifications'
 ### 模板文件绑定（`templateFileId`）
 
 - 订阅 `spec` 可用 `templateFileId` 引用同存储本地文件作为配置模板；与内联 `template` 互斥，仅订阅可设置，文件资源不能设置。引用的 ID 必须通过资源 ID 校验，目标文件必须是 `source=local` 的本地文件且自身不得再引用模板；不满足返回 400（兼容写入包装为 `INVALID_REQUEST`）。内联 `template` 上限 1 MiB；被引用文件内容受文件资源上限约束。
-- 删除仍被订阅引用的模板文件返回 409，不会静默解除引用。模板在导出目标为空、`clash`、`mihomo`、`surge` 时生效；其他目标不使用配置模板。引用文件缺失、被改为远程或嵌套引用时导出返回 422 明确报错，不回退默认模板。
+- 删除仍被订阅引用的模板文件返回 409，不会静默解除引用。模板在导出目标为空、`clash`、`mihomo`、`stash`、`surge` 时生效（`format=nodes` 不解析也不套用模板）；其他目标不使用配置模板。引用文件缺失、被改为远程或嵌套引用时导出返回 422 明确报错，不回退默认模板。
 - 模板文件内容变化或回滚会改变依赖订阅的 ETag，并使普通导出、分享导出与强制刷新缓存穿透（回归：`TestTemplateRefValidationAndLifecycle`、`TestTemplateRefExportCacheShareAndPenetration`、`TestTemplateRefInvalidNotSilentDefault`）。兼容写入支持 `templateFileId`；自动化受限令牌的 `PUT` 即使具备 `write` 权限也不得新增或更换 `templateFileId`（403）。
 
 ### 恢复预检（`POST /api/v1/restore/preview`）
@@ -359,6 +359,72 @@ scripts/stress/run.sh --long                  # 追加 ≥120 秒导出/刷新/�
 - `memory.peak` 是整容器峰值，包含服务、压测驱动与页缓存；服务独立内存以 `/proc/<pid>/status` 的 `VmHWM` 近似，**不是 Go 堆指标**。长模式 1 秒采样，峰值为采样点最大值而非瞬时精确峰值；磁盘增长为 `/data` 逻辑字节差值，不是块级写入量。
 - 冷请求 503 是 1 并发 + 4 队列下的合规早拒绝（带 `Retry-After`），不计为成功；任何非预期状态码、节点数不符或空正文判失败。
 - 本次未覆盖 10000 节点上限、备份超限拒绝、人工 OOM、真实外网源、Gist、WebAuthn、设备健康上报；`SSRF_BLOCK_PRIVATE=false` 仅用于容器内 127.0.0.1 合成 mock 源，生产默认 `true` 未在本次压测中验证。`oom_kill=0` 仅表示本次运行未发生，不代表生产永不 OOM。
+
+## 第31–33批 多目标导出、兼容检查与专属订阅链接
+
+以下能力均已接入当前代码；未实现或已知边界明确标注。
+
+### 导出入口与 `target` / `format`
+
+- 管理域私有导出：`GET /api/v1/subscriptions/<id>/export`、`GET /api/v1/download/collection/<encodeURIComponent(name)>`（旧 `/manage/<key>/api/subscriptions/<id>/export` 同样标记为私有管理导出）。旧兼容下载 `/download/<name>[/<target>]`、`/download/collection/<name>[/<target>]` 与分享 `/share/sub|col|file/<name>`、`/share/s/<alias>/<token>` 也接受同一组 `target`/`format` 查询参数，但拒绝 `check`。
+- `target`：`auto`、`clash`、`mihomo`、`stash`、`surge`、`loon`、`shadowrocket`、`egern`、`uri`、`base64`。省略时保持旧语义：原生管理域订阅导出默认 `clash`（不按 UA 推断）；集合下载、兼容下载与分享默认按 User-Agent 推断。`auto` 按 UA 优先级 `surge` → `mihomo` → `shadowrocket` → `egern` → `loon` → `stash` → `clash` 解析（未知/空回退 `clash`，`Clash.Meta` 按 `clash` 识别）；`auto` 仅允许且必须显式 `format=nodes`。
+- 原生管理域 `target`/`format` 严格匹配小写，未知值在非检查请求返回 400（`target_unsupported` / `format_unsupported`）；兼容/分享入口对目标与格式做去空白与小写归一化，并保留旧目标别名 `clashmeta`→`clash`、`v2ray`→`shadowrocket`，静态不兼容返回 422（兼容入口沿用旧错误信封 `UNSUPPORTED_FEATURE`）。管理域静态不兼容（`auto`+非 `nodes`、`profile` 不支持目标、组合非 `surge` profile）返回 422。
+- `format`：空（省略）完全保留旧导出语义与旧缓存键；`nodes` 仅输出纯节点订阅内容；`profile` 输出完整配置。管理域非检查请求未知 `format` 返回 400。文件资源不支持 `target`/`format` 切换（`format` 非空或 `check=1` 返回 400），导出始终返回原始文本。
+- 缓存、并发 flight 与 stale 回退均按解析后的目标 + 格式隔离，不同 `target`/`format` 不会串用缓存。响应头：`clash/mihomo/stash/egern` 为 `application/yaml; charset=utf-8`，其他为 `text/plain; charset=utf-8`。
+
+支持矩阵：
+
+| target | format=nodes | format=profile |
+|---|---|---|
+| clash / mihomo / stash | 支持：仅 `proxies:` YAML | 仅当配置合法完整模板（YAML 映射且含 `proxies` 之外的顶层段落）时支持；无模板或仅 `proxies` 模板返回 422 `template_required`；组合订阅返回 422 |
+| surge | 支持：纯代理行列表（无节标题） | 支持：空模板生成完整配置，非空模板替换/追加 `[Proxy]`；组合订阅唯一支持的 profile 目标 |
+| loon | 支持：仅 `[Proxy]` 节与节点行 | 拒绝 422 `profile_unsupported` |
+| egern | 支持：`proxies:` YAML | 拒绝 422 `profile_unsupported` |
+| uri | 支持：URI 明文逐行（通用 URI） | 拒绝 422 `profile_unsupported` |
+| base64 | 支持：URI 明文列表的标准 Base64（带填充） | 拒绝 422 `profile_unsupported` |
+| shadowrocket | 支持：Base64 URI 列表（旧行为） | 拒绝 422 `profile_unsupported` |
+| auto | 支持（需显式 `format=nodes`，按 UA 解析） | 拒绝 422 `auto_requires_nodes` |
+
+### 模板与 UA 边界
+
+- `format=nodes` 不解析也不套用模板（含内联 `template` 与 `templateFileId`），即使模板缺失或无效也仅输出节点内容。
+- `format=profile` 的 `clash/mihomo/stash` 要求订阅配置合法完整模板（内联或 `templateFileId`）；`stash` 已加入模板支持目标。仅 `proxies` 模板、缺失模板或模板引用失效明确返回 422（`template_required` / `template_missing`），不回退默认模板或静默降级为 nodes。`surge` 无模板生成完整配置；组合订阅 `profile` 仅支持 `surge`。
+- `auto` 在检查、预览与真实导出使用同一 UA 解析；未知 UA 回退 `clash`。工作台检查按当前浏览器 UA 展示并提示实际结果以访问设备 UA 为准。
+
+### 兼容检查 `check=1`
+
+- 仅私有管理导出入口接受 `check=1`：管理域 `/api/v1/subscriptions/<id>/export`、`/api/v1/download/collection/<encoded>` 与旧 `/manage/<key>/api/subscriptions/<id>/export`。旧 Backend 密钥别名、旧兼容下载、命名分享与短链一律拒绝 `check`（兼容错误信封；分享在核销前拒绝、不消耗次数），文件资源返回 400。
+- `check` 仅接受唯一值 `1`，其他取值返回 400 `check_invalid`。检查与导出共用重型请求额度、模板解析与真实渲染器（`profile.CheckMode` 流式校验），不写输出缓存、不修改资源、不签发也不核销授权。
+- 响应为裸 JSON（非 Sub-Store 包装）：成功 200 `{"ok":true,"target":"...","format":"..."}`（`auto` 返回解析后目标）；不兼容 422 `{"ok":false,"code":"...","message":"..."}`。`code` 为固定安全英文分类（`auto_requires_nodes`、`target_unsupported`、`format_unsupported`、`profile_unsupported`、`template_required`、`template_not_supported`、`template_too_large`、`template_invalid`、`template_missing`、`node_count_invalid`、`duplicate_node_name`、`field_or_protocol_unsupported`、`render_invalid`、`resource_unavailable`），`message` 为固定中文提示，不回显节点名、URL、密码、模板或原始错误。
+
+### 签发、专属链接与核销
+
+- `POST /api/v1/token`（及兼容 `/api/token`）新增可选扁平字段 `target` 与 `format`（取值同上）；只提交其一也会触发校验：必须是 `sub`/`col`（`file` 400）、枚举合法、资源存在（缺失 400）且静态组合可签发（`auto` 仅 `nodes`、`profile` 仅 `surge` 或 `clash/mihomo/stash` 订阅、组合 `profile` 仅 `surge`）。不带这两个字段时完全保留旧签发契约。`clash/mihomo/stash` + `profile` 但订阅无完整模板时签发仅做静态校验（返回 200 与链接），真实访问返回 422，不静默降级。
+- 签发响应保留 `token`/`id`/`shortPath`，新增 `data.path`：命名分享为 `/share/sub|col/<PathEscape(name)>?token=<token>[&target=...][&format=...]`，别名短链为 `/share/s/<alias>/<token>[?target=...][&format=...]`；均为同源相对路径，不含管理密钥或 Backend 密钥；`shortPath` 仍为不带查询串的基础短链。
+- `options.mode=none` 修复为签发不限时、不限次授权；若同时携带任何过期或次数参数（`expiresIn`、`expiresUnit`、`expiresValue`、`count`、`usedCount`、顶层 `count`/`exp`/`options.exp`）返回 400。扁平 `options.count` / `options.exp` 兼容回退，顶层值优先。
+- 核销：命名分享与短链每次真实 GET 原子核销一次、更新 `lastUsedAt` 并记录最近访问；静态非法 `target`/`format`、`check`、`auto`+非 `nodes`、`profile` 不支持目标等在核销前拒绝，不增加计数。已知边界：短链在核销前无法获知资源类型，`format=profile` + `clash/mihomo/stash` 对订阅合法，若该短链实际指向无完整模板的订阅或组合，会在核销后导出返回 422（不为此扫描全部授权记录）。
+- 旧链接与旧令牌：无 `target`/`format` 的旧分享链接、旧下载地址与既有令牌记录完全保持原行为；旧兼容下载保留旧 UA 推断、`clashmeta`/`v2ray` 别名、无 `format` 时模板语义与流式信封，并接受新参数（非法参数返回 422 兼容信封）；`refresh=true` 在分享入口仍被剥离。
+
+### 二维码与工作台隐私
+
+- `/studio/qr.js` 由 `go:embed` 嵌入二进制并随严格 CSP 提供（`script-src 'self'`，无内联脚本/样式、`eval`、外网请求或浏览器存储）；来源为本地裁剪的 `qrcode-generator@1.4.4`（MIT，许可与修改记录见 `internal/studio/QR-NOTICE.md`）。
+- `window.StepoutQR.draw(canvas, text)` 在本地 canvas 绘制白底黑块二维码（纠错级别 M、UTF-8 字节模式、最大 2331 字节、4 像素模块、4 模块静区），`clear(canvas)` 清空并归零尺寸；超长/空/非字符串/非法画布在绘制前清空并抛出带 `code` 的错误（`ERR_QR_TOO_LONG`、`ERR_QR_EMPTY`、`ERR_QR_TEXT`、`ERR_QR_CANVAS`、`ERR_QR_ENCODE`）。
+- 隐私边界：二维码像素可被任何扫码器还原为含访问令牌的链接，不能用于隐藏敏感令牌；工作台默认以密码框掩码展示专属链接，仅在用户点击「显示」或「二维码」时本地展示，30 秒后自动隐藏并清除二维码，关闭弹窗、切换视图、退出登录、修改授权条件或切换导出选择时立即清空画布与敏感值；不写入 `localStorage`/`sessionStorage`/Cookie，不把明文写入 DOM 属性或 `textContent`，不发起外网请求。
+
+### 工作台操作路径
+
+- 订阅管理 → 订阅卡片「导出」（卡片按钮：编辑/预览/导出/节点/历史/流量/刷新/分享/删除）或组合订阅卡片「导出」（编辑/多目标预览/导出/删除）打开统一导出弹窗（标题「导出订阅」/「导出组合订阅」）。
+- 弹窗默认「自动识别（按设备 UA）」+「节点列表（nodes）」，打开即执行不核销的 `check=1`；控件含导出客户端（自动识别/通用 URI 明文/通用 Base64/Clash/Mihomo/Stash/Surge/Loon/Shadowrocket/Egern）、内容类型（节点列表 nodes/完整配置 profile）、授权条件（限时/限次/到期时间/不限）、有效时长、最多访问次数、到期时间、设备名称（可选）、短链别名（可选）。按钮：「重新检查兼容性」「预览内容」「下载文件」「生成订阅链接」「完成」；签发结果区有「专属订阅链接（仅显示一次）」及「复制链接」「显示」「二维码」「撤销该链接」；切换客户端/内容类型只更新链接参数不重复签发，修改授权条件后提示需要重新签发（按钮变「重新签发订阅链接」）。
+- 兼容检查通过才允许预览/下载/签发；预览与下载均走管理 GET（不经过 `/share`、不核销授权），下载文件名为清理后的 `<资源名>-<目标>-<nodes|profile>.<yaml|conf|txt>`。旧「多目标导出预览」弹窗保留默认 Clash/无 format，可切目标与内容类型；旧「分享链接」弹窗新增客户端与内容类型选择，只更新链接查询参数、不重新生成令牌、链接不含 `check`；「分享与令牌」页新增客户端与内容类型选择、`data.path` 专属链接与本地二维码，文件类型禁用并提示。
+
+### 维护测试命令
+
+```bash
+go test -race ./internal/profile -run 'TestWriteMode|TestCheckMode'
+go test -race ./internal/server -run 'TestExportGrant|TestExportMode32'
+go test -race ./internal/manager -run 'TestExportMode|TestCollectionNameEscaped'
+go test -race ./internal/studio -run 'TestStudio32|TestStepoutQR'
+```
 
 ## 通行密钥与版本比较
 

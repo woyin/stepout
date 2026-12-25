@@ -15,7 +15,7 @@ const clashProxiesHeader = "proxies:\n"
 const maxTemplateBytes = 8 << 20
 const writeChunkBytes = 32 << 10
 
-// Write 将节点按目标格式流式写出；clash/mihomo 支持可选的 Mihomo 模板替换 proxies，
+// Write 将节点按目标格式流式写出；clash/mihomo/stash 支持可选的 Mihomo 模板替换 proxies，
 // surge 生成含 [Proxy] 的完整配置，其余目标直接委托给 subscription.Export。
 func Write(w io.Writer, nodes []subscription.Node, target, template string) error {
 	if w == nil {
@@ -23,10 +23,12 @@ func Write(w io.Writer, nodes []subscription.Node, target, template string) erro
 	}
 	normalized := strings.ToLower(strings.TrimSpace(target))
 	switch normalized {
-	case "", "clash", "mihomo":
+	case "", "clash", "mihomo", "stash":
 		return writeClash(w, nodes, template)
 	case "surge":
 		return writeSurge(w, nodes, template)
+	case "base64":
+		return writeBase64(w, nodes)
 	default:
 		return writeOther(w, nodes, target)
 	}

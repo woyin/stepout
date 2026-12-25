@@ -1,9 +1,24 @@
 package manager
 
 import (
+	"context"
 	"net/http"
 	"strings"
 )
+
+// legacyBackendAliasKey 标记请求来自旧 Backend 密钥内部安全别名入口。
+type legacyBackendAliasKey struct{}
+
+// withLegacyBackendAlias 在上下文中标记旧 Backend 密钥别名请求，禁止访问管理侧兼容检查。
+func withLegacyBackendAlias(ctx context.Context) context.Context {
+	return context.WithValue(ctx, legacyBackendAliasKey{}, true)
+}
+
+// legacyBackendAliasRequest 判断当前请求是否来自旧 Backend 密钥别名入口。
+func legacyBackendAliasRequest(ctx context.Context) bool {
+	legacy, _ := ctx.Value(legacyBackendAliasKey{}).(bool)
+	return legacy
+}
 
 // legacyAliasRemainder 判断旧 Backend 密钥路径是否仅指向旧业务 API 或下载入口。
 func legacyAliasRemainder(r *http.Request, legacyKey string) (string, bool) {
@@ -43,7 +58,7 @@ func legacyAliasRawRest(r *http.Request, legacyKey string) string {
 
 // aliasRequest 构造仅内部使用的请求副本，将首段密钥替换为主密钥后交给现有处理器。
 func aliasRequest(r *http.Request, mainKey, rest, rawRest string) *http.Request {
-	clone := r.Clone(r.Context())
+	clone := r.Clone(withLegacyBackendAlias(r.Context()))
 	redirected := *r.URL
 	redirected.Path = "/" + mainKey + "/" + rest
 	if rawRest != "" {

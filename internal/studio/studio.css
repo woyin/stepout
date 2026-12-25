@@ -1843,3 +1843,104 @@ code {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 第32批：统一导出弹窗、兼容性提示与本地二维码 */
+.export-dialog .modal-body {
+  display: grid;
+  gap: 16px;
+}
+
+.export-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.export-block .field-grid {
+  margin: 0;
+}
+
+.export-check {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.export-check.ok {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--text);
+}
+
+.export-check.error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--text);
+}
+
+.export-check.loading {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.export-preview-body {
+  padding: 0;
+  min-height: 120px;
+}
+
+.export-preview-text {
+  min-height: 120px;
+  max-height: min(36vh, 360px);
+}
+
+.export-grant-result {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.export-grant-result .toolbar {
+  margin-top: 2px;
+}
+
+.qr-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  max-width: 100%;
+}
+
+.qr-canvas {
+  display: block;
+  width: min(240px, 100%);
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+@media (max-width: 560px) {
+  .copy-row {
+    flex-wrap: wrap;
+  }
+
+  .copy-row .input {
+    flex: 1 1 100%;
+  }
+
+  .copy-row .btn {
+    flex: 1 1 auto;
+  }
+
+  .export-preview-body {
+    padding: 0;
+  }
+}

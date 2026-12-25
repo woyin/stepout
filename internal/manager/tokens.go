@@ -3,6 +3,7 @@ package manager
 import (
 	"github.com/script-hub-org/script-hub/internal/grants"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,8 @@ type grantInput struct {
 	Exp        int64                               `json:"exp"`
 	DeviceName string                              `json:"deviceName"`
 	Alias      string                              `json:"alias"`
+	Target     string                              `json:"target"`
+	Format     string                              `json:"format"`
 	Payload    *struct{ Type, Name, Token string } `json:"payload"`
 	Options    struct {
 		Mode, ExpiresIn, Token string
@@ -45,8 +48,19 @@ func (in grantInput) grant() (grants.Grant, error) {
 	if g.Kind != "sub" && g.Kind != "file" && g.Kind != "col" {
 		return g, ErrInvalid
 	}
+	applyOptionsScope(in, &g)
 	err := in.expiry(&g)
 	return g, err
+}
+
+// applyOptionsScope 兼容扁平请求仅提交 options 的次数与到期字段，顶层值优先。
+func applyOptionsScope(in grantInput, g *grants.Grant) {
+	if g.Count == 0 {
+		g.Count = in.Options.Count
+	}
+	if g.Expires == 0 {
+		g.Expires = in.Options.Exp / 1000
+	}
 }
 
 // expiry 只允许明确支持的授权期限，时间精度向下取整。
@@ -80,11 +94,22 @@ func (in grantInput) checkExpiryMode(g *grants.Grant) error {
 		if g.Count <= 0 {
 			return ErrInvalid
 		}
+	case "none":
+		if noneModeConflicts(in, g) {
+			return ErrInvalid
+		}
 	case "duration", "":
 	default:
 		return ErrInvalid
 	}
 	return nil
+}
+
+// noneModeConflicts 判断不限模式是否混入过期或限次参数，避免静默忽略错误选项。
+func noneModeConflicts(in grantInput, g *grants.Grant) bool {
+	return in.Options.ExpiresIn != "" || in.Options.ExpiresUnit != "" ||
+		in.Options.ExpiresValue != 0 || in.Options.Count != 0 ||
+		in.Options.UsedCount != 0 || g.Count != 0 || g.Expires != 0
 }
 
 // durationGrant 把界面显式选择的期限换算成秒，拒绝溢出。
@@ -152,31 +177,51 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 		h.subStoreFailure(w, err)
 		return
 	}
+	if err := h.validateGrantOptions(in, g); err != nil {
+		h.subStoreFailure(w, err)
+		return
+	}
 	issued, err := h.grants.Issue(g)
 	if err != nil {
 		h.groupResponse(w, err, 200, nil)
 		return
 	}
-	data := map[string]string{"token": issued.Token, "id": issued.ID}
+	data := map[string]string{"token": issued.Token, "id": issued.ID, "path": grantPath(issued, in.Target, in.Format)}
 	if issued.Alias != "" {
 		data["shortPath"] = "/share/s/" + issued.Alias + "/" + issued.Token
 	}
 	h.groupResponse(w, nil, 200, data)
 }
 
-// namedShare 仅分发命名分享，保留旧的 ID 分享入口。每次访问均核销，包括缓存命中。
-func (h *Handler) namedShare(w http.ResponseWriter, r *http.Request, raw []string) bool {
+// shareNamedParams 解析命名分享的类别、转义名称与可选路径目标。
+func shareNamedParams(r *http.Request, raw []string) (string, []string, bool) {
 	if len(raw) < 2 {
-		return false
+		return "", nil, false
 	}
 	kind := raw[1]
 	if kind != "sub" && kind != "col" && kind != "file" {
-		return false
+		return "", nil, false
 	}
 	p, err := escapedSubStoreParts(r, 2)
 	if err != nil || len(p) < 1 || len(p) > 2 || r.Method != "GET" {
+		return kind, nil, false
+	}
+	return kind, p, true
+}
+
+// namedShare 仅分发命名分享，保留旧的 ID 分享入口。每次访问均核销，包括缓存命中。
+func (h *Handler) namedShare(w http.ResponseWriter, r *http.Request, raw []string) bool {
+	kind, p, ok := shareNamedParams(r, raw)
+	if !ok {
+		if kind == "" {
+			return false
+		}
 		h.accessLog.record(false, "", "")
 		http.NotFound(w, r)
+		return true
+	}
+	if !h.validateShareModeRequest(w, r, kind, p) {
+		h.accessLog.record(false, "", "")
 		return true
 	}
 	if !h.grants.Consume(kind, p[0], r.URL.Query().Get("token")) {
@@ -192,6 +237,10 @@ func (h *Handler) namedShare(w http.ResponseWriter, r *http.Request, raw []strin
 // serveGrant 公开分享不得触发管理员强制刷新或覆盖来源。
 func (h *Handler) serveGrant(w http.ResponseWriter, r *http.Request, kind string, p []string) {
 	q := r.URL.Query()
+	if q.Get("check") != "" {
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return
+	}
 	q.Del("noCache")
 	q.Del("refresh")
 	r = r.Clone(r.Context())
@@ -202,6 +251,10 @@ func (h *Handler) serveGrant(w http.ResponseWriter, r *http.Request, kind string
 	case "col":
 		h.collectionDownload(w, r, p)
 	case "file":
+		if strings.TrimSpace(q.Get("format")) != "" {
+			h.subStoreFailure(w, errSubStoreUnsupported)
+			return
+		}
 		rec, err := h.store.subStoreGet("files", p[0])
 		if err != nil {
 			http.NotFound(w, r)

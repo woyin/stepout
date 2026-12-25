@@ -18,6 +18,9 @@ var studioCSS []byte
 //go:embed studio.js
 var studioJS []byte
 
+//go:embed qr.js
+var qrJS []byte
+
 //go:embed favicon.svg
 var faviconSVG []byte
 
@@ -58,6 +61,8 @@ func assetFor(path string) (staticAsset, bool) {
 		return staticAsset{body: studioCSS, contentType: "text/css; charset=utf-8"}, true
 	case "/studio/studio.js":
 		return staticAsset{body: studioJS, contentType: "text/javascript; charset=utf-8"}, true
+	case "/studio/qr.js":
+		return staticAsset{body: qrJS, contentType: "text/javascript; charset=utf-8"}, true
 	case "/studio/favicon.svg":
 		return staticAsset{body: faviconSVG, contentType: "image/svg+xml; charset=utf-8"}, true
 	default:

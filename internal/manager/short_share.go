@@ -23,6 +23,10 @@ func (h *Handler) shortShare(w http.ResponseWriter, r *http.Request) {
 		h.rejectShortShare(w, r)
 		return
 	}
+	if !h.validateShareModeRequest(w, r, "", nil) {
+		h.accessLog.record(false, "", "")
+		return
+	}
 	kind, name, ok := h.grants.ConsumeAlias(parts[0], parts[1])
 	if !ok {
 		h.rejectShortShare(w, r)

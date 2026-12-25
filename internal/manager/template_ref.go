@@ -88,7 +88,7 @@ func (s *Store) validateTemplateRefLocked(kind string, spec Spec) error {
 // templateTargetSupported 判断目标格式是否使用 profile 模板。
 func templateTargetSupported(target string) bool {
 	switch strings.ToLower(strings.TrimSpace(target)) {
-	case "", "clash", "mihomo", "surge":
+	case "", "clash", "mihomo", "stash", "surge":
 		return true
 	}
 	return false

@@ -6,7 +6,6 @@ import (
 	"github.com/script-hub-org/script-hub/internal/groups"
 	"github.com/script-hub-org/script-hub/internal/subscription"
 	"net/http"
-	"strings"
 )
 
 // collectionAPI 保留原列表、全量替换和单项读写的边界。
@@ -106,22 +105,57 @@ func (h *Handler) gather(ctx context.Context, g groups.Group) ([]subscription.No
 	return runScript(ctx, g.Script, nodes)
 }
 
-// collectionDownload 按最终目标生成完整结果，所有步骤成功后才发送。
+// collectionDownload 按最终目标与格式生成完整结果，所有步骤成功后才发送。
 func (h *Handler) collectionDownload(w http.ResponseWriter, r *http.Request, p []string) {
 	if r.Method != "GET" {
 		h.subStoreMethod(w)
 		return
 	}
-	g, ok := h.groups.Get(p[0])
-	if !ok || len(p) > 2 {
+	if len(p) == 0 || len(p) > 2 {
 		h.subStoreFailure(w, ErrNotFound)
 		return
 	}
-	target, ok := downloadTarget(r, p)
+	g, ok := h.groups.Get(p[0])
 	if !ok {
-		h.subStoreFailure(w, errSubStoreUnsupported)
+		h.subStoreFailure(w, ErrNotFound)
 		return
 	}
+	target, format, check, ok := h.parseCollectionMode(w, r, p)
+	if !ok {
+		return
+	}
+	if check {
+		h.checkCollectionExport(w, r, g, target, format)
+		return
+	}
+	h.serveCollectionExport(w, r, g, target, format)
+}
+
+// parseCollectionMode 解析组合下载的检查权限、目标与格式，失败时写兼容错误响应。
+func (h *Handler) parseCollectionMode(w http.ResponseWriter, r *http.Request, p []string) (string, string, bool, bool) {
+	check, checkErr := parseCheckQuery(r)
+	if checkErr != nil {
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return "", "", false, false
+	}
+	if check && !managementExportAllowed(r.Context()) {
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return "", "", false, false
+	}
+	target, format, modeErr := resolveDownloadMode(r, p, "collections")
+	if modeErr != nil {
+		if check {
+			h.writeExportCheckFail(w, modeErr.code)
+			return "", "", false, false
+		}
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return "", "", false, false
+	}
+	return target, format, check, true
+}
+
+// serveCollectionExport 在重型额度内聚合渲染并流式写出组合导出结果。
+func (h *Handler) serveCollectionExport(w http.ResponseWriter, r *http.Request, g groups.Group, target, format string) {
 	req, release, ok := h.acquire(w, r)
 	if !ok {
 		return
@@ -132,7 +166,7 @@ func (h *Handler) collectionDownload(w http.ResponseWriter, r *http.Request, p [
 		h.exportError(w, err)
 		return
 	}
-	rd, err := h.render(Record{}, nodes, "collection:"+digest(g.Name), target)
+	rd, err := h.render(Record{}, nodes, collectionRenderKey(g.Name, target, format), target, format)
 	if err != nil {
 		h.exportError(w, err)
 		return
@@ -140,29 +174,14 @@ func (h *Handler) collectionDownload(w http.ResponseWriter, r *http.Request, p [
 	h.writeExport(w, req, rd, "BYPASS")
 }
 
-// downloadTarget 路径目标优先于查询参数，未指定时从 UA 推断。
-func downloadTarget(r *http.Request, p []string) (string, bool) {
-	target := r.URL.Query().Get("platform")
-	if target == "" {
-		target = r.URL.Query().Get("target")
-	}
-	if len(p) == 2 {
-		target = p[1]
-	}
-	if target == "" {
-		ua := strings.ToLower(r.UserAgent())
-		for _, name := range []string{"surge", "mihomo", "shadowrocket", "egern", "loon"} {
-			if strings.Contains(ua, name) {
-				target = name
-				break
-			}
-		}
-	}
-	switch strings.ToLower(target) {
-	case "clashmeta", "stash":
-		target = "clash"
-	case "v2ray":
-		target = "shadowrocket"
-	}
-	return exportTarget("subscriptions", strings.ToLower(target))
+// resolveDownloadMode 解析下载类入口的目标与格式，保留缺省 UA 推断与旧别名语义。
+func resolveDownloadMode(r *http.Request, p []string, kind string) (string, string, *exportModeError) {
+	rawTarget := downloadRequestedTarget(r, p)
+	rawFormat := r.URL.Query().Get("format")
+	return resolveExportMode(kind, rawTarget, rawFormat, r.UserAgent(), true, true)
+}
+
+// collectionRenderKey 把解析后的目标与格式纳入组合渲染工作区键，避免并发串味。
+func collectionRenderKey(name, target, format string) string {
+	return "collection:" + digest(name+"\x00"+target+"\x00"+format)
 }

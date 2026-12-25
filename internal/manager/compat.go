@@ -214,30 +214,50 @@ func (h *Handler) subStoreDownload(w http.ResponseWriter, r *http.Request, parts
 		http.NotFound(w, r)
 		return
 	}
+	if r.URL.Query().Get("check") != "" {
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return
+	}
 	record, err := h.store.subStoreGet("subscriptions", parts[1])
 	if err != nil {
 		h.subStoreFailure(w, err)
 		return
 	}
-	target, ok := downloadTarget(r, parts[1:])
-	if !ok {
+	target, format, modeErr := resolveDownloadMode(r, parts[1:], "subscriptions")
+	if modeErr != nil {
 		h.subStoreFailure(w, errSubStoreUnsupported)
 		return
 	}
-	h.subStoreExport(w, r, record, target)
+	h.subStoreExportMode(w, r, record, target, format)
 }
+
+// subStoreExport 保留旧签名，供纯文本文件分享等旧调用路径使用。
 func (h *Handler) subStoreExport(w http.ResponseWriter, r *http.Request, record Record, target string) {
-	for _, key := range []string{"url", "content", "$options", "source", "sourceType", "sourceName", "process"} {
+	h.subStoreExportMode(w, r, record, target, exportFormatLegacy)
+}
+
+// subStoreExportMode 以兼容信封承接流式导出，拒绝检查参数并保留已解析的格式。
+func (h *Handler) subStoreExportMode(w http.ResponseWriter, r *http.Request, record Record, target, format string) {
+	for _, key := range []string{"url", "content", "$options", "source", "sourceType", "sourceName", "process", "check"} {
 		if r.URL.Query().Get(key) != "" {
 			h.subStoreFailure(w, errSubStoreUnsupported)
 			return
 		}
+	}
+	if record.Kind == "files" && strings.TrimSpace(r.URL.Query().Get("format")) != "" {
+		h.subStoreFailure(w, errSubStoreUnsupported)
+		return
 	}
 	copy := r.Clone(r.Context())
 	u := *r.URL
 	copy.URL = &u
 	q := u.Query()
 	q.Set("target", target)
+	if format != exportFormatLegacy {
+		q.Set("format", format)
+	} else {
+		q.Del("format")
+	}
 	if strings.EqualFold(q.Get("noCache"), "true") || q.Get("noCache") == "1" {
 		q.Set("refresh", "true")
 	}
